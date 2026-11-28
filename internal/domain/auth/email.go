@@ -36,6 +36,12 @@ func (s *EmailSender) SendTemplateEmail(to string, subject string, templateName 
 		return fmt.Errorf("could not execute template: %w", err)
 	}
 
+	return s.send(to, body.Bytes())
+}
+
+// send delivers a raw RFC 822 message over SMTP.
+func (s *EmailSender) send(to string, msg []byte) error {
+	body := bytes.NewBuffer(msg)
 	// Setup Authentication
 	auth := smtp.PlainAuth("", s.Config.SMTPUser, s.Config.SMTPPassword, s.Config.SMTPHost)
 
@@ -89,13 +95,19 @@ func (s *EmailSender) SendTemplateEmail(to string, subject string, templateName 
 		_ = client.Quit()
 	} else {
 		// STARTTLS or plaintext for other ports (e.g. 587)
-		err = smtp.SendMail(addr, auth, s.Config.SMTPFrom, []string{to}, body.Bytes())
+		err := smtp.SendMail(addr, auth, s.Config.SMTPFrom, []string{to}, body.Bytes())
 		if err != nil {
 			return fmt.Errorf("could not send email: %w", err)
 		}
 	}
 
 	return nil
+}
+
+// SendHTML sends an already-rendered HTML body.
+func (s *EmailSender) SendHTML(to, subject, html string) error {
+	msg := fmt.Sprintf("Subject: %s\nMIME-version: 1.0;\nContent-Type: text/html; charset=\"UTF-8\";\n\n%s", subject, html)
+	return s.send(to, []byte(msg))
 }
 
 func (s *EmailSender) SendVerificationEmail(to, token string) error {

@@ -15,6 +15,9 @@ type Config struct {
 
 	JWTSecret string
 
+	// InternalAPIKey guards /internal/* routes called by n8n; empty disables them.
+	InternalAPIKey string
+
 	SMTPHost     string
 	SMTPPort     string
 	SMTPUser     string
@@ -44,6 +47,7 @@ func LoadConfig() (*Config, error) {
 		Port:                  os.Getenv("PORT"),
 		DBUrl:                 os.Getenv("DB_URL"),
 		JWTSecret:             os.Getenv("JWT_SECRET"),
+		InternalAPIKey:        os.Getenv("INTERNAL_API_KEY"),
 		SMTPHost:              os.Getenv("SMTP_HOST"),
 		SMTPPort:              os.Getenv("SMTP_PORT"),
 		SMTPUser:              os.Getenv("SMTP_USER"),

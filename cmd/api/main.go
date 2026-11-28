@@ -8,6 +8,7 @@ import (
 	"ExpenseTracker-Backend/internal/config"
 	"ExpenseTracker-Backend/internal/database"
 	domain_auth "ExpenseTracker-Backend/internal/domain/auth"
+	domain_report "ExpenseTracker-Backend/internal/domain/report"
 	domain_transaction "ExpenseTracker-Backend/internal/domain/transaction"
 	domain_user "ExpenseTracker-Backend/internal/domain/user"
 	"ExpenseTracker-Backend/internal/middleware"
@@ -52,6 +53,8 @@ func main() {
 	txService := domain_transaction.NewService(txRepo)
 	txHandler := domain_transaction.NewHandler(txService)
 
+	reportHandler := domain_report.NewHandler(dbpool, emailSender, cfg.InternalAPIKey)
+
 	// Setup Chi Router
 	r := chi.NewRouter()
 
@@ -67,6 +70,7 @@ func main() {
 		domain_auth.RegisterRoutes(r, authHandler, authMiddleware)
 		domain_user.RegisterRoutes(r, userHandler, authMiddleware)
 		domain_transaction.RegisterRoutes(r, txHandler, authMiddleware)
+		domain_report.RegisterRoutes(r, reportHandler, authMiddleware)
 	})
 
 	// Show Health and DB Status
