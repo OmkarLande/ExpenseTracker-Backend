@@ -23,7 +23,7 @@ type Repository interface {
 	UpdateStatus(ctx context.Context, id, userID int64, status int) error
 	List(ctx context.Context, userID int64, req TransactionListRequest) ([]Transaction, error)
 	GetInfo(ctx context.Context, userID int64, req TransactionInfoRequest) (*TransactionInfoResponse, error)
-	GetAnalytics(ctx context.Context, userID int64) (*TransactionAnalyticsResponse, error)
+	GetAnalytics(ctx context.Context, userID int64, categoryIDs []int) (*TransactionAnalyticsResponse, error)
 }
 
 type postgresRepository struct {
@@ -358,8 +358,18 @@ func (r *postgresRepository) GetInfo(ctx context.Context, userID int64, req Tran
 	return &stats, nil
 }
 
-func (r *postgresRepository) GetAnalytics(ctx context.Context, userID int64) (*TransactionAnalyticsResponse, error) {
+func (r *postgresRepository) GetAnalytics(ctx context.Context, userID int64, categoryIDs []int) (*TransactionAnalyticsResponse, error) {
 	now := time.Now()
+
+	// optional category filter; nil means all categories (the SQL treats NULL as no filter)
+	var cats any
+	if len(categoryIDs) > 0 {
+		ids := make([]int32, len(categoryIDs))
+		for i, c := range categoryIDs {
+			ids[i] = int32(c)
+		}
+		cats = ids
+	}
 
 	var res TransactionAnalyticsResponse
 	var errs [3]error
@@ -386,10 +396,10 @@ func (r *postgresRepository) GetAnalytics(ctx context.Context, userID int64) (*T
 				COALESCE(SUM(CASE WHEN type = 1 THEN amount ELSE 0 END), 0)::numeric as expense,
 				COALESCE(SUM(CASE WHEN type = 2 THEN amount ELSE 0 END), 0)::numeric as income
 			FROM transactions
-			WHERE user_id = $1 AND status = 1 AND date >= $2 AND date < $3
+			WHERE user_id = $1 AND status = 1 AND date >= $2 AND date < $3 AND ($4::int[] IS NULL OR category = ANY($4))
 			GROUP BY day_num
 		`
-		rows, err := r.db.Query(ctx, query, userID, startOfWeek, endOfWeek)
+		rows, err := r.db.Query(ctx, query, userID, startOfWeek, endOfWeek, cats)
 		if err != nil {
 			errs[0] = err
 			return
@@ -445,10 +455,10 @@ func (r *postgresRepository) GetAnalytics(ctx context.Context, userID int64) (*T
 				COALESCE(SUM(CASE WHEN type = 1 THEN amount ELSE 0 END), 0)::numeric as expense,
 				COALESCE(SUM(CASE WHEN type = 2 THEN amount ELSE 0 END), 0)::numeric as income
 			FROM transactions
-			WHERE user_id = $1 AND status = 1 AND date >= $2 AND date < $3
+			WHERE user_id = $1 AND status = 1 AND date >= $2 AND date < $3 AND ($4::int[] IS NULL OR category = ANY($4))
 			GROUP BY month_start
 		`
-		rows, err := r.db.Query(ctx, query, userID, startMonth, endMonth)
+		rows, err := r.db.Query(ctx, query, userID, startMonth, endMonth, cats)
 		if err != nil {
 			errs[1] = err
 			return
@@ -504,10 +514,10 @@ func (r *postgresRepository) GetAnalytics(ctx context.Context, userID int64) (*T
 				COALESCE(SUM(CASE WHEN type = 1 THEN amount ELSE 0 END), 0)::numeric as expense,
 				COALESCE(SUM(CASE WHEN type = 2 THEN amount ELSE 0 END), 0)::numeric as income
 			FROM transactions
-			WHERE user_id = $1 AND status = 1 AND date >= $2 AND date < $3
+			WHERE user_id = $1 AND status = 1 AND date >= $2 AND date < $3 AND ($4::int[] IS NULL OR category = ANY($4))
 			GROUP BY yr
 		`
-		rows, err := r.db.Query(ctx, query, userID, startYear, endYear)
+		rows, err := r.db.Query(ctx, query, userID, startYear, endYear, cats)
 		if err != nil {
 			errs[2] = err
 			return

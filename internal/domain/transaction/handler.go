@@ -250,7 +250,7 @@ func (h *Handler) GetAnalytics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.service.GetAnalytics(r.Context(), userID)
+	resp, err := h.service.GetAnalytics(r.Context(), userID, parseCategoryIDs(r.URL.Query()))
 	if err != nil {
 		utils.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

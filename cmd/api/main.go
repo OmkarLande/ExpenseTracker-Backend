@@ -8,6 +8,7 @@ import (
 	"ExpenseTracker-Backend/internal/config"
 	"ExpenseTracker-Backend/internal/database"
 	domain_auth "ExpenseTracker-Backend/internal/domain/auth"
+	domain_appconfig "ExpenseTracker-Backend/internal/domain/config"
 	domain_report "ExpenseTracker-Backend/internal/domain/report"
 	domain_transaction "ExpenseTracker-Backend/internal/domain/transaction"
 	domain_user "ExpenseTracker-Backend/internal/domain/user"
@@ -71,6 +72,7 @@ func main() {
 		domain_user.RegisterRoutes(r, userHandler, authMiddleware)
 		domain_transaction.RegisterRoutes(r, txHandler, authMiddleware)
 		domain_report.RegisterRoutes(r, reportHandler, authMiddleware)
+		domain_appconfig.RegisterRoutes(r, dbpool)
 	})
 
 	// Show Health and DB Status

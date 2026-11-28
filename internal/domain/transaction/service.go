@@ -15,7 +15,7 @@ type Service interface {
 	SoftDelete(ctx context.Context, id, userID int64) error
 	List(ctx context.Context, userID int64, req TransactionListRequest) (*TransactionListResponse, error)
 	GetInfo(ctx context.Context, userID int64, req TransactionInfoRequest) (*TransactionInfoResponse, error)
-	GetAnalytics(ctx context.Context, userID int64) (*TransactionAnalyticsResponse, error)
+	GetAnalytics(ctx context.Context, userID int64, categoryIDs []int) (*TransactionAnalyticsResponse, error)
 }
 
 type service struct {
@@ -140,8 +140,8 @@ func (s *service) GetInfo(ctx context.Context, userID int64, req TransactionInfo
 	return s.repo.GetInfo(ctx, userID, req)
 }
 
-func (s *service) GetAnalytics(ctx context.Context, userID int64) (*TransactionAnalyticsResponse, error) {
-	return s.repo.GetAnalytics(ctx, userID)
+func (s *service) GetAnalytics(ctx context.Context, userID int64, categoryIDs []int) (*TransactionAnalyticsResponse, error) {
+	return s.repo.GetAnalytics(ctx, userID, categoryIDs)
 }
 
 func toResponse(tx *Transaction) *TransactionResponse {

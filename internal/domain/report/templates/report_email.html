@@ -1,0 +1,89 @@
+{{- /*
+  Finny report email. This file is the built-in default. To override it without a deploy, store the HTML of
+  a modified copy in app_config (key "email_template", a JSON string). If that row is missing or fails to
+  render, this file is used.
+
+  Fields: {{.Name}} {{.Period}} {{.Net}} {{.NetColor}} {{.Income}} {{.Expense}} {{.Kept}} {{.IncPct}}
+          {{.Count}}
+  Theme (app_config "email_theme"): {{.Theme.Brand}} .Accent .Ink .Bg .Card .Income .Expense .Muted .Footer
+  {{range .Categories}}: .Name .Amount .Color .Pct .Bar        {{range .TopExpenses}} / {{range .TopIncome}}: .Date .Category .Desc .Sign .Amount .Color (the 10 biggest of each)
+  Inside a range, use {{$.Theme.Ink}} to reach the theme.
+*/ -}}
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="margin:0;padding:0;background:{{.Theme.Bg}}">
+<table width="100%" cellpadding="0" cellspacing="0" bgcolor="{{.Theme.Bg}}"><tr><td align="center" style="padding:24px 12px">
+<table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:{{.Theme.Card}};border-radius:18px;overflow:hidden;font-family:Helvetica,Arial,sans-serif">
+
+<!-- header -->
+<tr><td bgcolor="{{.Theme.Ink}}" style="padding:28px 28px 8px">
+<div style="font-size:13px;letter-spacing:2px;text-transform:uppercase;color:{{.Theme.Accent}}"><b>{{.Theme.Brand}}</b></div>
+<div style="font-size:24px;font-weight:700;color:#FFFFFF;margin-top:10px">Hi {{.Name}}, here is your report</div>
+<div style="font-size:13px;color:#9FB8AA;margin-top:4px">{{.Period}}</div>
+</td></tr>
+
+<!-- net savings + income/expense split bar -->
+<tr><td bgcolor="{{.Theme.Ink}}" style="padding:18px 28px 28px">
+<div style="font-size:12px;color:#9FB8AA;text-transform:uppercase;letter-spacing:1px">Net savings</div>
+<div style="font-size:38px;font-weight:700;color:{{.NetColor}};margin:4px 0 14px">{{.Net}}</div>
+<table width="100%" cellpadding="0" cellspacing="0"><tr>
+<td width="{{.IncPct}}%" height="10" bgcolor="{{.Theme.Income}}" style="border-radius:5px 0 0 5px;font-size:0;line-height:0">&nbsp;</td>
+<td bgcolor="{{.Theme.Expense}}" style="border-radius:0 5px 5px 0;font-size:0;line-height:0">&nbsp;</td>
+</tr></table>
+<div style="font-size:13px;color:#9FB8AA;margin-top:12px">{{.Kept}}</div>
+</td></tr>
+
+<!-- income / expense cards -->
+<tr><td style="padding:22px 28px 0"><table width="100%" cellpadding="0" cellspacing="0"><tr>
+<td width="48%" style="background:#E8F4EC;border-radius:12px;padding:14px 16px"><div style="font-size:12px;color:{{.Theme.Muted}}">Income</div><div style="font-size:20px;font-weight:700;color:{{.Theme.Income}};margin-top:4px">{{.Income}}</div></td>
+<td width="4%"></td>
+<td width="48%" style="background:#FBEAE7;border-radius:12px;padding:14px 16px"><div style="font-size:12px;color:{{.Theme.Muted}}">Expense</div><div style="font-size:20px;font-weight:700;color:{{.Theme.Expense}};margin-top:4px">{{.Expense}}</div></td>
+</tr></table></td></tr>
+
+<!-- spending by category -->
+<tr><td style="padding:26px 28px 0">
+<div style="font-size:16px;font-weight:700;color:{{.Theme.Ink}}">Where your money went</div>
+<table width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px">
+{{range .Categories}}<tr><td style="padding:9px 0">
+<table width="100%" cellpadding="0" cellspacing="0"><tr>
+<td style="font-size:14px;color:{{$.Theme.Ink}}"><b>{{.Name}}</b></td>
+<td align="right" style="font-size:14px;color:{{$.Theme.Ink}}">{{.Amount}} <span style="color:{{$.Theme.Muted}};font-size:12px">&nbsp;{{.Pct}}%</span></td>
+</tr></table>
+<table width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px"><tr>
+<td width="{{.Bar}}%" height="8" bgcolor="{{.Color}}" style="border-radius:4px;font-size:0;line-height:0">&nbsp;</td>
+<td bgcolor="#EEF0EC" style="border-radius:4px;font-size:0;line-height:0">&nbsp;</td>
+</tr></table>
+</td></tr>
+{{else}}<tr><td style="padding:12px 0;color:{{.Theme.Muted}};font-size:14px">No expenses in this period.</td></tr>
+{{end}}</table></td></tr>
+
+<!-- biggest expenses -->
+{{if .TopExpenses}}<tr><td style="padding:26px 28px 0">
+<div style="font-size:16px;font-weight:700;color:{{.Theme.Ink}}">Biggest expenses</div>
+<table width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px">
+{{range .TopExpenses}}<tr>
+<td style="padding:10px 0;border-bottom:1px solid #EEF0EC;font-size:13px;color:{{$.Theme.Muted}}">{{.Date}}</td>
+<td style="padding:10px 8px;border-bottom:1px solid #EEF0EC;font-size:13px;color:{{$.Theme.Ink}}"><b>{{.Category}}</b>{{if .Desc}}<br><span style="color:{{$.Theme.Muted}};font-size:12px">{{.Desc}}</span>{{end}}</td>
+<td align="right" style="padding:10px 0;border-bottom:1px solid #EEF0EC;font-size:13px;font-weight:700;color:{{.Color}}">{{.Sign}}{{.Amount}}</td>
+</tr>
+{{end}}</table></td></tr>{{end}}
+
+<!-- biggest income -->
+{{if .TopIncome}}<tr><td style="padding:26px 28px 0">
+<div style="font-size:16px;font-weight:700;color:{{.Theme.Ink}}">Biggest income</div>
+<table width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px">
+{{range .TopIncome}}<tr>
+<td style="padding:10px 0;border-bottom:1px solid #EEF0EC;font-size:13px;color:{{$.Theme.Muted}}">{{.Date}}</td>
+<td style="padding:10px 8px;border-bottom:1px solid #EEF0EC;font-size:13px;color:{{$.Theme.Ink}}"><b>{{.Category}}</b>{{if .Desc}}<br><span style="color:{{$.Theme.Muted}};font-size:12px">{{.Desc}}</span>{{end}}</td>
+<td align="right" style="padding:10px 0;border-bottom:1px solid #EEF0EC;font-size:13px;font-weight:700;color:{{.Color}}">{{.Sign}}{{.Amount}}</td>
+</tr>
+{{end}}</table></td></tr>{{end}}
+
+<tr><td style="padding:22px 28px 0;font-size:12px;color:{{.Theme.Muted}}">{{.Count}} transactions in this period.</td></tr>
+<!-- footer -->
+<tr><td style="padding:22px 28px 28px;font-size:12px;color:{{.Theme.Muted}}">{{.Theme.Footer}}</td></tr>
+
+</table></td></tr></table>
+</body>
+</html>
