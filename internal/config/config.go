@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"strconv"
 
@@ -58,6 +59,11 @@ func LoadConfig() (*Config, error) {
 		AWSSecretAccessKey:     os.Getenv("AWS_SECRET_ACCESS_KEY"),
 		AWSS3Bucket:           os.Getenv("AWS_S3_BUCKET"),
 		ProfileImageMaxSizeMB: maxSizeMB,
+	}
+
+	// An empty secret signs tokens anyone can forge, so refuse to start without one.
+	if cfg.JWTSecret == "" {
+		return nil, errors.New("JWT_SECRET is not set")
 	}
 
 	return cfg, nil
