@@ -1,0 +1,16 @@
+# Veronica pipeline (veronica.ogom.in). Compose-mode project on VPS 1:
+#   remote dir   /home/deploy/expense-backend
+#   compose file deploy/docker-compose.prod.yml
+#   branch       main
+# GET / returns 200 only when the database answers, so it doubles as the health check.
+stages:
+  - name: Vet
+    image: golang:1.26
+    run: go vet ./...
+    timeout: 5m
+  - build
+  - deploy
+  - name: Smoke
+    image: curlimages/curl
+    run: curl -fsS https://expense-tracker-api.ogom.in/
+    timeout: 2m

@@ -1,0 +1,22 @@
+# Production compose for VPS 1, deployed by Veronica (veronica.ogom.in). Only the backend lives
+# here; Postgres, Redis and Caddy stay in /opt/stack. The backend joins that stack's network
+# under the alias "backend", which is what the stack's Caddy proxies to
+# (expense-tracker-api.ogom.in -> backend:8090).
+# Secrets live in deploy/.env on the server (not in git); see docker-compose.yml for the names.
+name: expense
+
+services:
+  backend:
+    build:
+      context: ..
+    image: expensetracker-backend:current
+    pull_policy: never
+    restart: unless-stopped
+    env_file: .env
+    networks:
+      stack_default:
+        aliases: [backend]
+
+networks:
+  stack_default:
+    external: true
