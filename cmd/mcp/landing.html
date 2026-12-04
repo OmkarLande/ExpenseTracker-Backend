@@ -3,18 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F5F3EE" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F1412" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
 <title>Finny: connect your expenses to any AI</title>
-<meta name="description" content="Finny lets Claude, ChatGPT and other AI apps read and manage your ExpenseTracker expenses.">
+<meta name="description" content="Finny lets Claude, ChatGPT and other AI apps read and manage your Finny expenses.">
+<meta property="og:title" content="Finny: connect your expenses to any AI">
+<meta property="og:description" content="Ask your AI about your spending, add expenses by chatting, and email yourself reports.">
+<meta property="og:image" content="{{.Base}}/static/icon-512.png">
 <style>
   :root {
-    --bg: #f6f5f1; --card: #fff; --ink: #1b1d1a; --muted: #6b6f68; --line: #e3e1da;
-    --accent: #1f7a5a; --accent-ink: #fff; --code: #efede6;
+    --bg: #F5F3EE; --card: #FFFFFF; --ink: #1B1B18; --muted: #6B6B65; --line: #E8E4DA;
+    --accent: #1F6F54; --accent-ink: #fff; --code: #EDEAE1; --deep: #14201B; --on-deep: #ECEFEA;
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #101211; --card: #181b19; --ink: #ecefea; --muted: #9aa097; --line: #2a2e2b;
-      --accent: #3fb68b; --accent-ink: #07130e; --code: #202421;
+      --bg: #0F1412; --card: #1A211E; --ink: #ECEFEA; --muted: #93A19A; --line: #2A3430;
+      --accent: #4C8C76; --accent-ink: #0F1412; --code: #222D28; --deep: #222D28; --on-deep: #ECEFEA;
     }
   }
   * { box-sizing: border-box; }
@@ -25,13 +35,16 @@
   main { max-width: 640px; margin: 0 auto; padding: 48px 16px 64px; animation: enter 260ms var(--ease-out) both; }
   @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 20px; letter-spacing: -0.01em; }
-  .logo { width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 700; font-size: 17px; }
-  h1 { margin: 28px 0 10px; font-size: clamp(28px, 6vw, 38px); line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
+  .logo { width: 32px; height: 32px; border-radius: 9px; flex: none; }
+  .hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 22px 0 0; }
+  .hero img { width: min(30vw, 150px); height: auto; flex: none; animation: pop 320ms var(--ease-out) 90ms both; }
+  @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
+  h1 { margin: 0 0 10px; font-size: clamp(28px, 6vw, 38px); line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
   .lead { margin: 0 0 24px; color: var(--muted); font-size: 17px; text-wrap: pretty; }
   .url { display: flex; gap: 8px; align-items: stretch; }
   .url code {
-    flex: 1; min-width: 0; padding: 12px 14px; border-radius: 10px; background: var(--card);
-    border: 1px solid var(--line); font: 15px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    flex: 1; min-width: 0; padding: 12px 14px; border-radius: 10px; background: var(--deep); color: var(--on-deep);
+    border: 0; font: 15px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     overflow-x: auto; white-space: nowrap; user-select: all;
   }
   button {
@@ -54,14 +67,19 @@
   ul.can li { margin: 4px 0; }
   ul.can b { color: var(--ink); font-weight: 600; }
   .fine { margin-top: 36px; font-size: 13.5px; color: var(--muted); }
-  @media (prefers-reduced-motion: reduce) { main { animation: none; } button { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { main, .hero img { animation: none; } button { transition: none; } }
 </style>
 </head>
 <body>
 <main>
-  <div class="brand"><span class="logo">F</span> Finny</div>
-  <h1>Connect your expenses to any AI</h1>
-  <p class="lead">Ask Claude, ChatGPT or any MCP-compatible AI about your spending, add expenses by chatting, and email yourself reports. You sign in once with your ExpenseTracker account.</p>
+  <div class="brand"><img class="logo" src="/static/icon-192.png" alt="" width="32" height="32"> Finny</div>
+  <div class="hero">
+    <div>
+      <h1>Connect your expenses to any AI</h1>
+      <p class="lead">Ask Claude, ChatGPT or any MCP-compatible AI about your spending, add expenses by chatting, and email yourself reports. You sign in once with your Finny account.</p>
+    </div>
+    <img src="/static/mascot.png" alt="Finny, the waving wallet" width="150" height="150">
+  </div>
 
   <div class="url">
     <code id="u">{{.URL}}</code>
@@ -76,7 +94,7 @@
         <li>Open Settings, then Connectors.</li>
         <li>Choose <b>Add custom connector</b>.</li>
         <li>Paste the URL above and save.</li>
-        <li>Press Connect, sign in with your ExpenseTracker email and password, then allow.</li>
+        <li>Press Connect, sign in with your Finny email and password, then allow.</li>
       </ol>
     </details>
     <details>

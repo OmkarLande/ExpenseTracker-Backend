@@ -7,11 +7,12 @@ package main
 import (
 	"bytes"
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"html/template"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
@@ -30,6 +31,9 @@ import (
 
 //go:embed landing.html
 var landingHTML string
+
+//go:embed static
+var staticFS embed.FS
 
 var landingTmpl = template.Must(template.New("landing").Parse(landingHTML))
 
@@ -81,14 +85,33 @@ func newHandler(pub string, b *backend, secret string, rev *revoker) http.Handle
 	mux.Handle("/.well-known/oauth-protected-resource", meta)
 	mux.Handle("/.well-known/oauth-protected-resource/mcp", meta)
 	mux.Handle("/mcp", mcpHandler)
+	// Icons, mascot and manifest. Browsers ask for /favicon.ico and /apple-touch-icon.png at the root.
+	assets, _ := fs.Sub(staticFS, "static")
+	asset := func(name, ctype string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			b, err := fs.ReadFile(assets, name)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", ctype)
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+			w.Write(b)
+		}
+	}
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(assets)))
+	mux.HandleFunc("GET /favicon.ico", asset("favicon.ico", "image/x-icon"))
+	mux.HandleFunc("GET /apple-touch-icon.png", asset("apple-touch-icon.png", "image/png"))
+	mux.HandleFunc("GET /site.webmanifest", asset("site.webmanifest", "application/manifest+json"))
+
 	var landing bytes.Buffer
-	if err := landingTmpl.Execute(&landing, map[string]string{"URL": pub + "/mcp"}); err != nil {
+	if err := landingTmpl.Execute(&landing, map[string]string{"URL": pub + "/mcp", "Base": pub}); err != nil {
 		log.Fatal(err)
 	}
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Frame-Options", "DENY")
 		w.Write(landing.Bytes())
 	})

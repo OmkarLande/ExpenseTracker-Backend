@@ -1,0 +1,13 @@
+{
+  "name": "Finny",
+  "short_name": "Finny",
+  "description": "Connect your Finny expenses to any AI.",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#F5F3EE",
+  "theme_color": "#1F6F54",
+  "icons": [
+    { "src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

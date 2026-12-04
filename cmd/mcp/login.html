@@ -3,18 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F5F3EE" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F1412" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
 <meta name="robots" content="noindex">
 <title>Sign in to Finny</title>
 <style>
   :root {
-    --bg: #f6f5f1; --card: #fff; --ink: #1b1d1a; --muted: #6b6f68; --line: #e3e1da;
-    --accent: #1f7a5a; --accent-ink: #fff; --danger: #b3261e; --danger-bg: #fdecea;
+    --bg: #F5F3EE; --card: #FFFFFF; --ink: #1B1B18; --muted: #6B6B65; --line: #E8E4DA;
+    --accent: #1F6F54; --accent-ink: #fff; --code: #EDEAE1; --deep: #14201B; --on-deep: #ECEFEA;
+    --danger: #b3261e; --danger-bg: #fdecea;
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #101211; --card: #181b19; --ink: #ecefea; --muted: #9aa097; --line: #2a2e2b;
-      --accent: #3fb68b; --accent-ink: #07130e; --danger: #ff8a80; --danger-bg: #2d1715;
+      --bg: #0F1412; --card: #1A211E; --ink: #ECEFEA; --muted: #93A19A; --line: #2A3430;
+      --accent: #4C8C76; --accent-ink: #0F1412; --code: #222D28; --deep: #222D28; --on-deep: #ECEFEA;
+      --danger: #ff8a80; --danger-bg: #2d1715;
     }
   }
   * { box-sizing: border-box; }
@@ -31,10 +40,7 @@
   }
   @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 20px; letter-spacing: -0.01em; }
-  .logo {
-    width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: var(--accent-ink);
-    display: grid; place-items: center; font-weight: 700; font-size: 17px;
-  }
+  .logo { width: 32px; height: 32px; border-radius: 9px; flex: none; }
   p.lead { margin: 14px 0 20px; color: var(--muted); font-size: 15px; text-wrap: pretty; }
   p.lead b { color: var(--ink); font-weight: 600; }
   label { display: block; margin: 14px 0 6px; font-size: 14px; font-weight: 550; }
@@ -59,11 +65,11 @@
 </head>
 <body>
 <main class="card">
-  <div class="brand"><span class="logo">F</span> Finny</div>
+  <div class="brand"><img class="logo" src="/static/icon-192.png" alt="" width="32" height="32"> Finny</div>
   {{if .Fatal}}
     <p class="lead">{{.Fatal}}</p>
   {{else}}
-    <p class="lead">{{if .App}}<b>{{.App}}</b>{{else}}An AI app{{end}} wants to read and manage your expenses. Sign in with your ExpenseTracker account to allow it.</p>
+    <p class="lead">{{if .App}}<b>{{.App}}</b>{{else}}An AI app{{end}} wants to read and manage your expenses. Sign in with your Finny account to allow it.</p>
     {{if .Error}}<p class="err" role="alert">{{.Error}}</p>{{end}}
     <form method="post" action="/authorize">
       <input type="hidden" name="req" value="{{.Req}}">

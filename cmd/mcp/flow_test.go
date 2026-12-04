@@ -87,6 +87,18 @@ func TestOAuthFlowAndTool(t *testing.T) {
 		t.Fatalf("landing page: %d %q", home.StatusCode, home.Header.Get("Content-Type"))
 	}
 
+	// Icons, mascot and manifest are served with the right types, and pages may load same-origin images.
+	for path, want := range map[string]string{"/favicon.ico": "image/x-icon", "/apple-touch-icon.png": "image/png", "/static/mascot.png": "image/png",
+		"/static/icon-512.png": "image/png", "/site.webmanifest": "application/manifest+json"} {
+		r, err := http.Get(pub + path)
+		if err != nil || r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), want) {
+			t.Fatalf("%s: %v %d %q", path, err, r.StatusCode, r.Header.Get("Content-Type"))
+		}
+	}
+	if !strings.Contains(home.Header.Get("Content-Security-Policy"), "img-src 'self'") {
+		t.Fatalf("landing page CSP blocks images")
+	}
+
 	// Unauthenticated MCP call must advertise the resource metadata.
 	resp, _ := http.Post(pub+"/mcp", "application/json", strings.NewReader(`{}`))
 	if resp.StatusCode != 401 || !strings.Contains(resp.Header.Get("WWW-Authenticate"), "oauth-protected-resource") {
