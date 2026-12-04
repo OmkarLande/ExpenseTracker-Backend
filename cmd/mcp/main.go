@@ -66,13 +66,26 @@ func main() {
 func newHandler(pub string, b *backend, secret string, rev *revoker) http.Handler {
 	o := &oauthServer{pub: pub, backend: b, seal: newSealer(secret), rev: rev, boot: time.Now().UnixNano(), used: map[string]time.Time{}}
 
-	srv := mcp.NewServer(&mcp.Implementation{Name: "finny", Version: "1.0.0"}, &mcp.ServerOptions{
+	srv := mcp.NewServer(&mcp.Implementation{
+		Name:        "finny",
+		Title:       "Finny MCP",
+		Description: "Your Finny expenses, income and reports for any AI.",
+		Version:     "1.0.0",
+		WebsiteURL:  pub,
+		Icons: []mcp.Icon{
+			{Source: pub + "/static/icon-512.png", MIMEType: "image/png", Sizes: []string{"512x512"}},
+			{Source: pub + "/static/icon-192.png", MIMEType: "image/png", Sizes: []string{"192x192"}},
+			{Source: pub + "/static/favicon-32.png", MIMEType: "image/png", Sizes: []string{"32x32"}},
+		},
+	}, &mcp.ServerOptions{
 		Instructions: "Finny manages the user's personal expenses and income. Call list_categories to map names to category ids. Amounts are in the user's currency; dates are RFC3339.",
 	})
 	registerTools(srv, b, rev)
 
 	meta := auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
 		Resource:               pub + "/mcp",
+		ResourceName:           "Finny MCP",
+		ResourceDocumentation:  pub,
 		AuthorizationServers:   []string{pub},
 		BearerMethodsSupported: []string{"header"},
 	})

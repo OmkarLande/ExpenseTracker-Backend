@@ -99,6 +99,15 @@ func TestOAuthFlowAndTool(t *testing.T) {
 		t.Fatalf("landing page CSP blocks images")
 	}
 
+	// Clients that show the protected resource's name get "Finny MCP".
+	if r, _ := http.Get(pub + "/.well-known/oauth-protected-resource"); r != nil {
+		var m map[string]any
+		json.NewDecoder(r.Body).Decode(&m)
+		if m["resource_name"] != "Finny MCP" {
+			t.Fatalf("resource_name: %v", m["resource_name"])
+		}
+	}
+
 	// Unauthenticated MCP call must advertise the resource metadata.
 	resp, _ := http.Post(pub+"/mcp", "application/json", strings.NewReader(`{}`))
 	if resp.StatusCode != 401 || !strings.Contains(resp.Header.Get("WWW-Authenticate"), "oauth-protected-resource") {
@@ -192,6 +201,9 @@ func TestOAuthFlowAndTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cs.Close()
+	if si := cs.InitializeResult().ServerInfo; si.Title != "Finny MCP" || len(si.Icons) == 0 || !strings.HasPrefix(si.Icons[0].Source, pub+"/static/") {
+		t.Fatalf("server info: %+v", si)
+	}
 	tools, err := cs.ListTools(ctx, nil)
 	if err != nil || len(tools.Tools) != 12 {
 		t.Fatalf("tools: %v %v", len(tools.Tools), err)
