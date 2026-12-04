@@ -81,5 +81,6 @@ const (
 	Active   TransactionStatus = 1
 	Deleted  TransactionStatus = 2
 	Archived TransactionStatus = 3
+	Draft    TransactionStatus = 4 // created from a bank SMS, waiting for the user to approve or reject it
 )
 

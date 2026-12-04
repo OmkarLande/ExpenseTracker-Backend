@@ -16,6 +16,7 @@ type Transaction struct {
 	Description string                     `db:"description"`
 	Status      utils.TransactionStatus    `db:"status"`
 	Date        time.Time                  `db:"date"`
+	ClientRef   string                     `db:"client_ref"`
 	CreatedAt   time.Time                  `db:"created_at"`
 	UpdatedAt   time.Time                  `db:"updated_at"`
 }

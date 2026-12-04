@@ -4,6 +4,8 @@ import (
 	"errors"
 	"time"
 
+	"ExpenseTracker-Backend/internal/utils"
+
 	"github.com/shopspring/decimal"
 )
 
@@ -14,9 +16,17 @@ type CreateTransactionRequest struct {
 	Type        int             `json:"type" validate:"required"`
 	Description string          `json:"description"`
 	Date        time.Time       `json:"date"`
+	Status      int             `json:"status"`     // 0 or 1 = active, 4 = draft
+	ClientRef   string          `json:"client_ref"` // optional idempotency key: the same key never creates a second transaction
 }
 
 func (r *CreateTransactionRequest) Validate() error {
+	if r.Status != 0 && r.Status != int(utils.Active) && r.Status != int(utils.Draft) {
+		return errors.New("invalid status")
+	}
+	if len(r.ClientRef) > 80 {
+		return errors.New("client_ref too long")
+	}
 	if r.Amount.LessThanOrEqual(decimal.NewFromInt(0)) {
 		return errors.New("amount must be greater than zero")
 	}
@@ -42,9 +52,13 @@ type UpdateTransactionRequest struct {
 	Type        *int             `json:"type"`
 	Description *string          `json:"description"`
 	Date        *time.Time       `json:"date"`
+	Status      *int             `json:"status"` // 1 approves a draft; deleting goes through /status
 }
 
 func (r *UpdateTransactionRequest) Validate() error {
+	if r.Status != nil && *r.Status != int(utils.Active) && *r.Status != int(utils.Draft) {
+		return errors.New("invalid status")
+	}
 	if r.Amount != nil && r.Amount.LessThanOrEqual(decimal.NewFromInt(0)) {
 		return errors.New("amount must be greater than zero")
 	}

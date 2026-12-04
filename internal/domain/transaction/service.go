@@ -45,6 +45,10 @@ func (s *service) Create(ctx context.Context, userID int64, req CreateTransactio
 		Description: description,
 		Status:      utils.Active,
 		Date:        req.Date,
+		ClientRef:   req.ClientRef,
+	}
+	if req.Status == int(utils.Draft) {
+		tx.Status = utils.Draft
 	}
 
 	err := s.repo.Create(ctx, tx)
@@ -90,6 +94,9 @@ func (s *service) Update(ctx context.Context, id, userID int64, req UpdateTransa
 	}
 	if req.Date != nil {
 		tx.Date = *req.Date
+	}
+	if req.Status != nil {
+		tx.Status = utils.TransactionStatus(*req.Status)
 	}
 
 	err = s.repo.Update(ctx, tx)

@@ -55,13 +55,21 @@ func (r *postgresRepository) categoryIDsByName(ctx context.Context, userID int64
 
 func (r *postgresRepository) Create(ctx context.Context, tx *Transaction) error {
 	query := `
-		INSERT INTO transactions (user_id, amount, category, type, status, description, date)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO transactions (user_id, amount, category, type, status, description, date, client_ref)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''))
+		ON CONFLICT (user_id, client_ref) WHERE client_ref IS NOT NULL DO NOTHING
 		RETURNING id, created_at, updated_at
 	`
 	err := r.db.QueryRow(ctx, query,
-		tx.UserID, tx.Amount, tx.Category, tx.Type, tx.Status, tx.Description, tx.Date,
+		tx.UserID, tx.Amount, tx.Category, tx.Type, tx.Status, tx.Description, tx.Date, tx.ClientRef,
 	).Scan(&tx.ID, &tx.CreatedAt, &tx.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) && tx.ClientRef != "" {
+		// this key was already used (the same SMS, scanned twice): hand back that transaction, whatever state it is in now
+		return r.db.QueryRow(ctx, `
+			SELECT id, amount, category, type, status, description, date, created_at, updated_at
+			FROM transactions WHERE user_id = $1 AND client_ref = $2`, tx.UserID, tx.ClientRef,
+		).Scan(&tx.ID, &tx.Amount, &tx.Category, &tx.Type, &tx.Status, &tx.Description, &tx.Date, &tx.CreatedAt, &tx.UpdatedAt)
+	}
 	return err
 }
 
