@@ -5,6 +5,8 @@ import (
 	"crypto/tls"
 	"fmt"
 	"html/template"
+	"mime"
+	"mime/quotedprintable"
 	"net/smtp"
 	"path/filepath"
 
@@ -104,10 +106,24 @@ func (s *EmailSender) send(to string, msg []byte) error {
 	return nil
 }
 
+// htmlMessage builds a 7-bit-safe RFC 822 message: the SMTP relay (Zoho) advertises neither 8BITMIME
+// nor SMTPUTF8, so the body is quoted-printable and a non-ASCII subject is RFC 2047 encoded. Emoji
+// and ₹ in the HTML then survive any relay, and mail clients decode them transparently.
+func htmlMessage(subject, html string) []byte {
+	var msg bytes.Buffer
+	msg.WriteString("Subject: " + mime.QEncoding.Encode("UTF-8", subject) + "\r\n")
+	msg.WriteString("MIME-Version: 1.0\r\n")
+	msg.WriteString("Content-Type: text/html; charset=\"UTF-8\"\r\n")
+	msg.WriteString("Content-Transfer-Encoding: quoted-printable\r\n\r\n")
+	qp := quotedprintable.NewWriter(&msg)
+	qp.Write([]byte(html))
+	qp.Close()
+	return msg.Bytes()
+}
+
 // SendHTML sends an already-rendered HTML body.
 func (s *EmailSender) SendHTML(to, subject, html string) error {
-	msg := fmt.Sprintf("Subject: %s\nMIME-version: 1.0;\nContent-Type: text/html; charset=\"UTF-8\";\n\n%s", subject, html)
-	return s.send(to, []byte(msg))
+	return s.send(to, htmlMessage(subject, html))
 }
 
 func (s *EmailSender) SendVerificationEmail(to, token string) error {

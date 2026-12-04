@@ -99,3 +99,18 @@ func TestTopKeepsTheBiggest(t *testing.T) {
 		t.Errorf("empty input should give no rows, got %d", n)
 	}
 }
+
+// A custom or renamed category reaches the email with its emoji, in the breakdown and both top lists.
+func TestEmojiCategoryLabelsRender(t *testing.T) {
+	d := sample()
+	d.Categories = []catRow{{"🍔 Contro", "₹100.00", "#1F6F54", 100, 100}}
+	d.TopExpenses = []txRow{{"28 Nov", "🍔 Contro", "", "-", "₹100.00", "#C0392B"}}
+	d.TopIncome = []txRow{{"27 Nov", "💸 Salary", "", "+", "₹50,000.00", "#2E8B57"}}
+	body, err := renderTemplate(defaultEmailTemplate, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(body, "🍔 Contro") != 2 || !strings.Contains(body, "💸 Salary") {
+		t.Error("emoji category label missing from the rendered email")
+	}
+}
