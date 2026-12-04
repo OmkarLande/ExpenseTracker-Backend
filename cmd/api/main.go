@@ -63,6 +63,7 @@ func main() {
 	// Apply global middlewares
 	r.Use(middleware.RecoveryMiddleware())
 	r.Use(middleware.LoggerMiddleware())
+	r.Use(middleware.TimezoneMiddleware())
 	r.Use(middleware.RateLimitMiddleware())
 
 	authMiddleware := middleware.AuthMiddleware(cfg.JWTSecret)

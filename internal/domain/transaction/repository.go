@@ -156,20 +156,16 @@ func (r *postgresRepository) List(ctx context.Context, userID int64, req Transac
 		}
 	}
 
-	if req.FromDate != "" {
-		if t, err := time.Parse(time.RFC3339, req.FromDate); err == nil {
-			conditions = append(conditions, fmt.Sprintf("date >= $%d", paramCount))
-			args = append(args, t)
-			paramCount++
-		}
+	loc := utils.LocationFromContext(ctx)
+	if t, op, ok := dateBound(req.FromDate, false, loc); ok {
+		conditions = append(conditions, fmt.Sprintf("date %s $%d", op, paramCount))
+		args = append(args, t)
+		paramCount++
 	}
-
-	if req.ToDate != "" {
-		if t, err := time.Parse(time.RFC3339, req.ToDate); err == nil {
-			conditions = append(conditions, fmt.Sprintf("date <= $%d", paramCount))
-			args = append(args, t)
-			paramCount++
-		}
+	if t, op, ok := dateBound(req.ToDate, true, loc); ok {
+		conditions = append(conditions, fmt.Sprintf("date %s $%d", op, paramCount))
+		args = append(args, t)
+		paramCount++
 	}
 
 	// Dynamic cursor logic
@@ -297,20 +293,16 @@ func (r *postgresRepository) GetInfo(ctx context.Context, userID int64, req Tran
 		}
 	}
 
-	if req.FromDate != "" {
-		if t, err := time.Parse(time.RFC3339, req.FromDate); err == nil {
-			conditions = append(conditions, fmt.Sprintf("date >= $%d", paramCount))
-			args = append(args, t)
-			paramCount++
-		}
+	loc := utils.LocationFromContext(ctx)
+	if t, op, ok := dateBound(req.FromDate, false, loc); ok {
+		conditions = append(conditions, fmt.Sprintf("date %s $%d", op, paramCount))
+		args = append(args, t)
+		paramCount++
 	}
-
-	if req.ToDate != "" {
-		if t, err := time.Parse(time.RFC3339, req.ToDate); err == nil {
-			conditions = append(conditions, fmt.Sprintf("date <= $%d", paramCount))
-			args = append(args, t)
-			paramCount++
-		}
+	if t, op, ok := dateBound(req.ToDate, true, loc); ok {
+		conditions = append(conditions, fmt.Sprintf("date %s $%d", op, paramCount))
+		args = append(args, t)
+		paramCount++
 	}
 
 	whereClause := strings.Join(conditions, " AND ")
@@ -378,7 +370,9 @@ func (r *postgresRepository) GetInfo(ctx context.Context, userID int64, req Tran
 }
 
 func (r *postgresRepository) GetAnalytics(ctx context.Context, userID int64, categoryIDs []int) (*TransactionAnalyticsResponse, error) {
-	now := time.Now()
+	// day, week, month and year boundaries are the user's, not the server's
+	loc := utils.LocationFromContext(ctx)
+	now := time.Now().In(loc)
 
 	// optional category filter; nil means all categories (the SQL treats NULL as no filter)
 	var cats any
@@ -411,14 +405,14 @@ func (r *postgresRepository) GetAnalytics(ctx context.Context, userID int64, cat
 
 		query := `
 			SELECT 
-				EXTRACT(isodow FROM date)::int as day_num,
+				EXTRACT(isodow FROM date AT TIME ZONE $5::text)::int as day_num,
 				COALESCE(SUM(CASE WHEN type = 1 THEN amount ELSE 0 END), 0)::numeric as expense,
 				COALESCE(SUM(CASE WHEN type = 2 THEN amount ELSE 0 END), 0)::numeric as income
 			FROM transactions
 			WHERE user_id = $1 AND status = 1 AND date >= $2 AND date < $3 AND ($4::int[] IS NULL OR category = ANY($4))
 			GROUP BY day_num
 		`
-		rows, err := r.db.Query(ctx, query, userID, startOfWeek, endOfWeek, cats)
+		rows, err := r.db.Query(ctx, query, userID, startOfWeek, endOfWeek, cats, loc.String())
 		if err != nil {
 			errs[0] = err
 			return
@@ -470,14 +464,14 @@ func (r *postgresRepository) GetAnalytics(ctx context.Context, userID int64, cat
 
 		query := `
 			SELECT 
-				DATE_TRUNC('month', date) as month_start,
+				DATE_TRUNC('month', date AT TIME ZONE $5::text) as month_start,
 				COALESCE(SUM(CASE WHEN type = 1 THEN amount ELSE 0 END), 0)::numeric as expense,
 				COALESCE(SUM(CASE WHEN type = 2 THEN amount ELSE 0 END), 0)::numeric as income
 			FROM transactions
 			WHERE user_id = $1 AND status = 1 AND date >= $2 AND date < $3 AND ($4::int[] IS NULL OR category = ANY($4))
 			GROUP BY month_start
 		`
-		rows, err := r.db.Query(ctx, query, userID, startMonth, endMonth, cats)
+		rows, err := r.db.Query(ctx, query, userID, startMonth, endMonth, cats, loc.String())
 		if err != nil {
 			errs[1] = err
 			return
@@ -529,14 +523,14 @@ func (r *postgresRepository) GetAnalytics(ctx context.Context, userID int64, cat
 
 		query := `
 			SELECT 
-				EXTRACT(year FROM date)::int as yr,
+				EXTRACT(year FROM date AT TIME ZONE $5::text)::int as yr,
 				COALESCE(SUM(CASE WHEN type = 1 THEN amount ELSE 0 END), 0)::numeric as expense,
 				COALESCE(SUM(CASE WHEN type = 2 THEN amount ELSE 0 END), 0)::numeric as income
 			FROM transactions
 			WHERE user_id = $1 AND status = 1 AND date >= $2 AND date < $3 AND ($4::int[] IS NULL OR category = ANY($4))
 			GROUP BY yr
 		`
-		rows, err := r.db.Query(ctx, query, userID, startYear, endYear, cats)
+		rows, err := r.db.Query(ctx, query, userID, startYear, endYear, cats, loc.String())
 		if err != nil {
 			errs[2] = err
 			return

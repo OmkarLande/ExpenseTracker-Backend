@@ -235,10 +235,14 @@ func (h *Handler) buildAndSend(ctx context.Context, userID int64, from, to time.
 	if err := h.db.QueryRow(ctx, `SELECT email, name FROM users WHERE id = $1`, userID).Scan(&email, &name); err != nil {
 		return err
 	}
+	// from/to are calendar days: the report covers the user's whole days, not UTC ones
+	loc := utils.LocationFromContext(ctx)
+	start := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, loc)
+	end := time.Date(to.Year(), to.Month(), to.Day()+1, 0, 0, 0, 0, loc)
 	rows, err := h.db.Query(ctx, `
 		SELECT date, type, category, amount, description FROM transactions
 		WHERE user_id = $1 AND status = 1 AND date >= $2 AND date < $3
-		ORDER BY date DESC, id DESC`, userID, from, to.AddDate(0, 0, 1))
+		ORDER BY date DESC, id DESC`, userID, start, end)
 	if err != nil {
 		return err
 	}
@@ -266,7 +270,7 @@ func (h *Handler) buildAndSend(ctx context.Context, userID int64, from, to time.
 			expense = expense.Add(amt)
 			byCat[catName] = byCat[catName].Add(amt)
 		}
-		row := ranked{txRow{date.Format("2 Jan"), catName, desc, sign, inr(amt), color}, amt}
+		row := ranked{txRow{date.In(loc).Format("2 Jan"), catName, desc, sign, inr(amt), color}, amt}
 		if sign == "+" {
 			incs = append(incs, row)
 		} else {
