@@ -4,11 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
-
-	"ExpenseTracker-Backend/internal/utils"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -21,22 +18,9 @@ var (
 	destroys = &mcp.ToolAnnotations{DestructiveHint: boolp(true)}
 )
 
-func categoryHelp() string {
-	ids := make([]int, 0, len(utils.CategoryNames))
-	for id := range utils.CategoryNames {
-		ids = append(ids, int(id))
-	}
-	sort.Ints(ids)
-	parts := make([]string, len(ids))
-	for i, id := range ids {
-		parts[i] = fmt.Sprintf("%d=%s", id, utils.CategoryNames[utils.TransactionCategory(id)])
-	}
-	return strings.Join(parts, ", ")
-}
-
 type filters struct {
 	Query    string `json:"query,omitempty" jsonschema:"free-text search in descriptions and category names"`
-	Category []int  `json:"category,omitempty" jsonschema:"category ids to include (see list_categories)"`
+	Category []int  `json:"category,omitempty" jsonschema:"category ids to include (from list_categories, built-in or your own)"`
 	Type     int    `json:"type,omitempty" jsonschema:"1 = expense, 2 = income; omit for both"`
 	FromDate string `json:"from_date,omitempty" jsonschema:"start, RFC3339 e.g. 2026-12-01T00:00:00Z"`
 	ToDate   string `json:"to_date,omitempty" jsonschema:"end, RFC3339 e.g. 2026-12-31T23:59:59Z"`
@@ -72,7 +56,7 @@ type listArgs struct {
 
 type addArgs struct {
 	Amount      float64 `json:"amount" jsonschema:"positive amount"`
-	Category    int     `json:"category" jsonschema:"category id 1-21 (see list_categories)"`
+	Category    int     `json:"category" jsonschema:"category id from list_categories (built-in or your own)"`
 	Type        int     `json:"type" jsonschema:"1 = expense, 2 = income"`
 	Description string  `json:"description,omitempty"`
 	Date        string  `json:"date,omitempty" jsonschema:"RFC3339; defaults to now"`
@@ -103,9 +87,9 @@ func registerTools(s *mcp.Server, b *backend, rev *revoker) {
 		return &mcp.Tool{Name: name, Title: title, Description: desc, Annotations: ann}
 	}
 
-	mcp.AddTool(s, add("list_categories", "List categories", "Category ids and names. Transactions use these ids: "+categoryHelp(), readOnly),
+	mcp.AddTool(s, add("list_categories", "List categories", "Every category you can use, read live: the built-in ones plus your own custom categories, with your renames and emoji applied. Each has id, name, type (1 expense, 2 income), emoji, built_in and deleted. Always call this before choosing a category id; a deleted one is hidden in the app, so don't use it for new transactions.", readOnly),
 		func(ctx context.Context, r *mcp.CallToolRequest, _ none) (*mcp.CallToolResult, any, error) {
-			return text(categoryHelp())
+			return call(ctx, r, b, "GET", "/categories", nil, nil)
 		})
 
 	mcp.AddTool(s, add("add_transaction", "Add transaction", "Record an expense or income.", writes),

@@ -47,6 +47,17 @@ func fakeAPI(t *testing.T) *httptest.Server {
 		a, rf, _, _ := utils.GenerateTokens(c.UserID, testSecret)
 		utils.WriteJSON(w, 200, map[string]string{"access_token": a, "refresh_token": rf})
 	})
+	mux.HandleFunc("GET /api/v1/categories", func(w http.ResponseWriter, r *http.Request) {
+		if c, err := utils.ValidateAccessToken(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), testSecret); err != nil || c.UserID != 42 {
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		utils.WriteJSON(w, 200, []map[string]any{
+			{"id": 5, "name": "Groceries", "type": 1, "emoji": "", "deleted": false, "built_in": true},
+			{"id": 101, "name": "Contro", "type": 2, "emoji": "🍔", "deleted": false, "built_in": false},
+			{"id": 7, "name": "Rent", "type": 1, "emoji": "", "deleted": true, "built_in": true},
+		})
+	})
 	mux.HandleFunc("GET /api/v1/transactions", func(w http.ResponseWriter, r *http.Request) {
 		c, err := utils.ValidateAccessToken(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), testSecret)
 		if err != nil || c.UserID != 42 {
@@ -208,6 +219,21 @@ func TestOAuthFlowAndTool(t *testing.T) {
 	if err != nil || len(tools.Tools) != 12 {
 		t.Fatalf("tools: %v %v", len(tools.Tools), err)
 	}
+	// list_categories reads the live list (custom, emoji, deleted) and its description hard-codes no ids.
+	for _, tl := range tools.Tools {
+		if tl.Name == "list_categories" && (strings.Contains(tl.Description, "Entertainment") || strings.Contains(tl.Description, "1=")) {
+			t.Fatalf("list_categories description still hard-codes the built-ins: %q", tl.Description)
+		}
+	}
+	cats, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list_categories"})
+	if err != nil || cats.IsError {
+		t.Fatalf("list_categories: %v %+v", err, cats)
+	}
+	ct := cats.Content[0].(*mcp.TextContent).Text
+	if !strings.Contains(ct, `"id":101`) || !strings.Contains(ct, "🍔") || !strings.Contains(ct, `"deleted":true`) {
+		t.Fatalf("live categories not passed through: %s", ct)
+	}
+
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list_transactions", Arguments: map[string]any{"query": "tea", "category": []int{4, 5}}})
 	if err != nil || res.IsError {
 		t.Fatalf("call: %v %+v", err, res)

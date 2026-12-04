@@ -78,7 +78,7 @@ func newHandler(pub string, b *backend, secret string, rev *revoker) http.Handle
 			{Source: pub + "/static/favicon-32.png", MIMEType: "image/png", Sizes: []string{"32x32"}},
 		},
 	}, &mcp.ServerOptions{
-		Instructions: "Finny manages the user's personal expenses and income. Call list_categories to map names to category ids. Amounts are in the user's currency; dates are RFC3339.",
+		Instructions: "Finny manages the user's personal expenses and income. Call list_categories (live, includes the user's own categories) to map names to category ids. Amounts are in the user's currency; dates are RFC3339.",
 	})
 	registerTools(srv, b, rev)
 
