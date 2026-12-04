@@ -90,3 +90,13 @@ See `.env.example`.
 ## Database migrations
 Files in `internal/database/migrations` (golang-migrate format). The server does not run them itself: apply the
 new `*.up.sql` files to the database before deploying a version that needs them.
+## Finny (MCP server)
+
+`cmd/mcp` is a remote MCP server (Streamable HTTP at `/mcp`, public URL `https://finny.ogom.in`) with its own
+OAuth 2.1 login (dynamic client registration + PKCE), so any MCP client can connect and sign in with an
+ExpenseTracker account. It calls this API over the internal network at `BACKEND_URL` (default `http://backend:8090`).
+
+Env: `FINNY_SECRET` (required, 32+ chars; Finny deliberately does not get `JWT_SECRET`), `FINNY_PUBLIC_URL`, `FINNY_PORT` (8091),
+`BACKEND_URL`, `FINNY_DATA_DIR` (`/data`, holds `revoked.json`). Sessions last 7 days from last use (the API's refresh window).
+Run locally: `FINNY_SECRET=$(openssl rand -hex 32) go run ./cmd/mcp`. Rotating `FINNY_SECRET` signs everyone out of Finny only;
+the `sign_out_everywhere` tool revokes one user's AI sessions.

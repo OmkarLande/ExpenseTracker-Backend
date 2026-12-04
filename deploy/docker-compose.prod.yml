@@ -17,6 +17,29 @@ services:
       stack_default:
         aliases: [backend]
 
+  # Finny MCP server (finny.ogom.in -> finny:8091 in the stack's Caddy). Same image as the backend but
+  # deliberately NOT given JWT_SECRET: it only gets FINNY_SECRET (set in deploy/.env on the server,
+  # `openssl rand -hex 32`) and signs users in through the backend's own login/refresh endpoints.
+  finny:
+    image: expensetracker-backend:current
+    pull_policy: never
+    command: ["./finny"]
+    restart: unless-stopped
+    environment:
+      FINNY_SECRET: ${FINNY_SECRET:-}
+      FINNY_PUBLIC_URL: https://finny.ogom.in
+      BACKEND_URL: http://backend:8090
+      FINNY_DATA_DIR: /data
+    volumes:
+      - finny_data:/data
+    depends_on: [backend]
+    networks:
+      stack_default:
+        aliases: [finny]
+
+volumes:
+  finny_data:
+
 networks:
   stack_default:
     external: true

@@ -1,0 +1,180 @@
+// Finny is an MCP server (Streamable HTTP at /mcp) in front of the ExpenseTracker API.
+// It is its own OAuth 2.1 authorization server, so any MCP client can connect and sign in.
+// It deliberately does not know the API's JWT secret: it only holds tokens the API issued to
+// users who signed in through it.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"ExpenseTracker-Backend/internal/utils"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/modelcontextprotocol/go-sdk/auth"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
+)
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func main() {
+	secret := os.Getenv("FINNY_SECRET")
+	if len(secret) < 32 {
+		log.Fatal("FINNY_SECRET must be set to at least 32 characters (e.g. `openssl rand -hex 32`)")
+	}
+	pub := strings.TrimRight(env("FINNY_PUBLIC_URL", "https://finny.ogom.in"), "/")
+	b := &backend{base: strings.TrimRight(env("BACKEND_URL", "http://backend:8090"), "/"), hc: &http.Client{Timeout: 20 * time.Second}}
+
+	dir := env("FINNY_DATA_DIR", "/data")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		log.Printf("[WARNING] %s is not writable (%v): sign_out_everywhere will fail", dir, err)
+	}
+	rev := loadRevoker(filepath.Join(dir, "revoked.json"))
+
+	addr := ":" + env("FINNY_PORT", "8091")
+	log.Println("Finny listening on " + addr + " as " + pub)
+	log.Fatal(http.ListenAndServe(addr, newHandler(pub, b, secret, rev)))
+}
+
+func newHandler(pub string, b *backend, secret string, rev *revoker) http.Handler {
+	o := &oauthServer{pub: pub, backend: b, seal: newSealer(secret), rev: rev, boot: time.Now().UnixNano(), used: map[string]time.Time{}}
+
+	srv := mcp.NewServer(&mcp.Implementation{Name: "finny", Version: "1.0.0"}, &mcp.ServerOptions{
+		Instructions: "Finny manages the user's personal expenses and income. Call list_categories to map names to category ids. Amounts are in the user's currency; dates are RFC3339.",
+	})
+	registerTools(srv, b, rev)
+
+	meta := auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
+		Resource:               pub + "/mcp",
+		AuthorizationServers:   []string{pub},
+		BearerMethodsSupported: []string{"header"},
+	})
+	mcpHandler := auth.RequireBearerToken(o.verify, &auth.RequireBearerTokenOptions{
+		ResourceMetadataURL: pub + "/.well-known/oauth-protected-resource",
+	})(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil))
+
+	mux := http.NewServeMux()
+	o.routes(mux)
+	mux.Handle("/.well-known/oauth-protected-resource", meta)
+	mux.Handle("/.well-known/oauth-protected-resource/mcp", meta)
+	mux.Handle("/mcp", mcpHandler)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		utils.WriteJSON(w, 200, map[string]string{"mcp": "Finny", "endpoint": pub + "/mcp"})
+	})
+	return cors(mux)
+}
+
+// cors lets browser-based MCP clients (e.g. the inspector) reach discovery, token and MCP endpoints.
+func cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Access-Control-Allow-Origin", "*")
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID")
+		h.Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+		h.Set("Access-Control-Expose-Headers", "Mcp-Session-Id, WWW-Authenticate")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// backend talks to the ExpenseTracker REST API with tokens the API itself issued.
+type backend struct {
+	base string
+	hc   *http.Client
+}
+
+type session struct {
+	uid             int64
+	access, refresh string
+}
+
+func (b *backend) login(ctx context.Context, email, password string) (*session, error) {
+	return b.tokens(ctx, "/auth/login", map[string]string{"email": email, "password": password})
+}
+
+func (b *backend) refresh(ctx context.Context, refresh string) (*session, error) {
+	return b.tokens(ctx, "/auth/refresh", map[string]string{"refresh_token": refresh})
+}
+
+func (b *backend) tokens(ctx context.Context, path string, in map[string]string) (*session, error) {
+	body, _ := json.Marshal(in)
+	req, _ := http.NewRequestWithContext(ctx, "POST", b.base+"/api/v1"+path, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := b.hc.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("could not reach the ExpenseTracker API")
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != 200 {
+		var e struct{ Error string }
+		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
+			return nil, fmt.Errorf("%s", e.Error)
+		}
+		return nil, fmt.Errorf("sign-in failed")
+	}
+	var t struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	if json.Unmarshal(raw, &t) != nil || t.AccessToken == "" || t.RefreshToken == "" {
+		return nil, fmt.Errorf("sign-in failed")
+	}
+	// The token came straight from the API over the internal network, so reading the user id
+	// without verifying a signature is fine (and Finny has no key to verify with).
+	var claims utils.TokenClaims
+	if _, _, err := jwt.NewParser().ParseUnverified(t.AccessToken, &claims); err != nil || claims.UserID == 0 {
+		return nil, fmt.Errorf("sign-in failed")
+	}
+	return &session{claims.UserID, t.AccessToken, t.RefreshToken}, nil
+}
+
+// do calls the API with the user's access token and returns the raw JSON body; non-2xx becomes an error.
+func (b *backend) do(ctx context.Context, token, method, path string, q url.Values, body any) (string, error) {
+	var rd io.Reader
+	if body != nil {
+		j, _ := json.Marshal(body)
+		rd = bytes.NewReader(j)
+	}
+	u := b.base + "/api/v1" + path
+	if len(q) > 0 {
+		u += "?" + q.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, rd)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := b.hc.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("could not reach the ExpenseTracker API")
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("API %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return string(raw), nil
+}

@@ -1,0 +1,210 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"ExpenseTracker-Backend/internal/utils"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// testSecret is the API's JWT secret; Finny never sees it (it only gets finnySecret).
+const (
+	testSecret  = "test-secret"
+	finnySecret = "finny-test-secret-0123456789abcdef"
+)
+
+// fakeAPI stands in for the ExpenseTracker backend: one user (id 42), login + transactions list.
+func fakeAPI(t *testing.T) *httptest.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]string
+		json.NewDecoder(r.Body).Decode(&in)
+		if in["password"] != "pw123456" {
+			utils.WriteJSON(w, 400, map[string]string{"error": "invalid email or password"})
+			return
+		}
+		a, rf, _, _ := utils.GenerateTokens(42, testSecret)
+		utils.WriteJSON(w, 200, map[string]string{"access_token": a, "refresh_token": rf})
+	})
+	mux.HandleFunc("POST /api/v1/auth/refresh", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]string
+		json.NewDecoder(r.Body).Decode(&in)
+		c, err := utils.ValidateAccessToken(in["refresh_token"], testSecret)
+		if err != nil {
+			utils.WriteJSON(w, 401, map[string]string{"error": "invalid refresh token"})
+			return
+		}
+		a, rf, _, _ := utils.GenerateTokens(c.UserID, testSecret)
+		utils.WriteJSON(w, 200, map[string]string{"access_token": a, "refresh_token": rf})
+	})
+	mux.HandleFunc("GET /api/v1/transactions", func(w http.ResponseWriter, r *http.Request) {
+		c, err := utils.ValidateAccessToken(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), testSecret)
+		if err != nil || c.UserID != 42 {
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		utils.WriteJSON(w, 200, map[string]any{"items": []any{}, "q": r.URL.Query().Get("q"), "cats": r.URL.Query().Get("category_ids")})
+	})
+	s := httptest.NewServer(mux)
+	t.Cleanup(s.Close)
+	return s
+}
+
+type bearer struct{ tok string }
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.tok)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestOAuthFlowAndTool(t *testing.T) {
+	api := fakeAPI(t)
+	b := &backend{base: api.URL, hc: http.DefaultClient}
+	var h http.Handler
+	finny := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
+	defer finny.Close()
+	pub := finny.URL
+	h = newHandler(pub, b, finnySecret, loadRevoker(t.TempDir()+"/revoked.json"))
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+	// Unauthenticated MCP call must advertise the resource metadata.
+	resp, _ := http.Post(pub+"/mcp", "application/json", strings.NewReader(`{}`))
+	if resp.StatusCode != 401 || !strings.Contains(resp.Header.Get("WWW-Authenticate"), "oauth-protected-resource") {
+		t.Fatalf("want 401 with metadata hint, got %d %q", resp.StatusCode, resp.Header.Get("WWW-Authenticate"))
+	}
+
+	// Dynamic registration; unsafe redirect is refused.
+	reg := func(uri string) (int, map[string]any) {
+		body, _ := json.Marshal(map[string]any{"client_name": "Test AI", "redirect_uris": []string{uri}})
+		r, _ := http.Post(pub+"/register", "application/json", strings.NewReader(string(body)))
+		var m map[string]any
+		json.NewDecoder(r.Body).Decode(&m)
+		return r.StatusCode, m
+	}
+	if code, _ := reg("javascript:alert(1)"); code != 400 {
+		t.Fatalf("javascript: redirect accepted (%d)", code)
+	}
+	code, client := reg("http://localhost:9999/cb")
+	if code != 201 {
+		t.Fatalf("register: %d", code)
+	}
+	clientID := client["client_id"].(string)
+
+	// Authorize: form renders, wrong password is refused, right password redirects with a code.
+	verifier := "a-long-random-verifier-0123456789-abcdefghijklmnop"
+	sum := sha256.Sum256([]byte(verifier))
+	q := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {"http://localhost:9999/cb"},
+		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "state": {"xyz"}}
+	page1, _ := http.Get(pub + "/authorize?" + q.Encode())
+	buf := new(strings.Builder)
+	b2 := make([]byte, 1<<14)
+	n, _ := page1.Body.Read(b2)
+	buf.Write(b2[:n])
+	if page1.StatusCode != 200 || !strings.Contains(buf.String(), "Test AI") {
+		t.Fatalf("login page: %d", page1.StatusCode)
+	}
+	req := strings.Split(strings.Split(buf.String(), `name="req" value="`)[1], `"`)[0]
+	if r, _ := http.PostForm(pub+"/authorize", url.Values{"req": {req}, "email": {"a@b.co"}, "password": {"nope"}}); r.StatusCode != 401 {
+		t.Fatalf("bad password: want 401, got %d", r.StatusCode)
+	}
+	newCode := func() string {
+		r, _ := noRedirect.PostForm(pub+"/authorize", url.Values{"req": {req}, "email": {"a@b.co"}, "password": {"pw123456"}})
+		loc, _ := url.Parse(r.Header.Get("Location"))
+		if r.StatusCode != 302 || loc.Query().Get("state") != "xyz" || loc.Query().Get("code") == "" {
+			t.Fatalf("authorize redirect: %d %s", r.StatusCode, r.Header.Get("Location"))
+		}
+		return loc.Query().Get("code")
+	}
+	authCode := newCode()
+
+	// Token: wrong verifier fails, right one works once, replay fails.
+	tok := func(v url.Values) (int, map[string]any) {
+		r, _ := http.PostForm(pub+"/token", v)
+		var m map[string]any
+		json.NewDecoder(r.Body).Decode(&m)
+		return r.StatusCode, m
+	}
+	form := func(ver string) url.Values {
+		return url.Values{"grant_type": {"authorization_code"}, "code": {authCode}, "redirect_uri": {"http://localhost:9999/cb"}, "code_verifier": {ver}, "client_id": {clientID}}
+	}
+	good := authCode
+	authCode = newCode() // a wrong verifier burns the code it was tried on
+	if c, _ := tok(form("wrong")); c != 400 {
+		t.Fatalf("bad verifier accepted")
+	}
+	authCode = good
+	c, tokens := tok(form(verifier))
+	if c != 200 {
+		t.Fatalf("token exchange failed: %v", tokens)
+	}
+	if c, _ := tok(form(verifier)); c != 400 {
+		t.Fatalf("auth code replay accepted")
+	}
+	// Refresh works and yields a usable access token.
+	c, refreshed := tok(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens["refresh_token"].(string)}})
+	if c != 200 {
+		t.Fatalf("refresh failed: %v", refreshed)
+	}
+	// A refresh token must not work as an access token.
+	hc := &http.Client{Transport: bearer{tokens["refresh_token"].(string)}}
+	if r, _ := hc.Post(pub+"/mcp", "application/json", strings.NewReader(`{}`)); r.StatusCode != 401 {
+		t.Fatalf("refresh token accepted as access token")
+	}
+
+	// Real MCP session with the access token: tools are listed and list_transactions reaches the backend as user 42.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, nil).Connect(ctx,
+		&mcp.StreamableClientTransport{Endpoint: pub + "/mcp", HTTPClient: &http.Client{Transport: bearer{refreshed["access_token"].(string)}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	tools, err := cs.ListTools(ctx, nil)
+	if err != nil || len(tools.Tools) != 12 {
+		t.Fatalf("tools: %v %v", len(tools.Tools), err)
+	}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list_transactions", Arguments: map[string]any{"query": "tea", "category": []int{4, 5}}})
+	if err != nil || res.IsError {
+		t.Fatalf("call: %v %+v", err, res)
+	}
+	out := res.Content[0].(*mcp.TextContent).Text
+	if !strings.Contains(out, `"q":"tea"`) || !strings.Contains(out, `"cats":"4,5"`) {
+		t.Fatalf("filters not forwarded: %s", out)
+	}
+
+	// sign_out_everywhere revokes the access token that called it, and the refresh token too.
+	if res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "sign_out_everywhere"}); err != nil || res.IsError {
+		t.Fatalf("sign_out_everywhere: %v %+v", err, res)
+	}
+	hc2 := &http.Client{Transport: bearer{refreshed["access_token"].(string)}}
+	if r, _ := hc2.Post(pub+"/mcp", "application/json", strings.NewReader(`{}`)); r.StatusCode != 401 {
+		t.Fatalf("revoked access token still accepted")
+	}
+	if c, _ := tok(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshed["refresh_token"].(string)}}); c != 400 {
+		t.Fatalf("revoked refresh token still accepted")
+	}
+	// Signing in again afterwards works.
+	authCode = newCode()
+	if c, _ := tok(form(verifier)); c != 200 {
+		t.Fatalf("sign-in after revoke failed")
+	}
+
+	// A code minted before a restart is refused by the new process.
+	authCode = newCode()
+	h = newHandler(pub, b, finnySecret, loadRevoker(t.TempDir()+"/r.json"))
+	if c, _ := tok(form(verifier)); c != 400 {
+		t.Fatalf("pre-restart auth code accepted")
+	}
+}
