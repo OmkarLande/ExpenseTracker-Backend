@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	domain_category "ExpenseTracker-Backend/internal/domain/category"
 	"ExpenseTracker-Backend/internal/utils"
 
 	"github.com/go-chi/chi/v5"
@@ -244,6 +245,7 @@ func (h *Handler) buildAndSend(ctx context.Context, userID int64, from, to time.
 	defer rows.Close()
 
 	th := h.loadTheme(ctx)
+	names := domain_category.Names(ctx, h.db, userID)
 	d := emailData{Theme: th, Name: name, Period: period(from, to)}
 	var exps, incs []ranked
 	income, expense := decimal.Zero, decimal.Zero
@@ -256,7 +258,7 @@ func (h *Handler) buildAndSend(ctx context.Context, userID int64, from, to time.
 		if err := rows.Scan(&date, &typ, &cat, &amt, &desc); err != nil {
 			return err
 		}
-		catName := utils.CategoryNames[utils.TransactionCategory(cat)]
+		catName := names[cat]
 		sign, color := "-", th.Expense
 		if utils.TransactionType(typ) == utils.Income {
 			income, sign, color = income.Add(amt), "+", th.Income

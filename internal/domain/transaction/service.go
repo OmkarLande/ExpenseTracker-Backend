@@ -2,6 +2,7 @@ package domain_transaction
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -29,6 +30,9 @@ func NewService(repo Repository) Service {
 func (s *service) Create(ctx context.Context, userID int64, req CreateTransactionRequest) (*TransactionResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
+	}
+	if !s.repo.CategoryAllowed(ctx, userID, req.Category) {
+		return nil, errors.New("invalid category value")
 	}
 
 	description := strings.TrimSpace(req.Description)
@@ -62,6 +66,9 @@ func (s *service) GetByID(ctx context.Context, id, userID int64) (*TransactionRe
 func (s *service) Update(ctx context.Context, id, userID int64, req UpdateTransactionRequest) (*TransactionResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
+	}
+	if req.Category != nil && !s.repo.CategoryAllowed(ctx, userID, *req.Category) {
+		return nil, errors.New("invalid category value")
 	}
 
 	tx, err := s.repo.GetByID(ctx, id, userID)

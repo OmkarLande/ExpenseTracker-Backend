@@ -21,7 +21,7 @@ func (r *CreateTransactionRequest) Validate() error {
 		return errors.New("amount must be greater than zero")
 	}
 
-	if r.Category < 1 || r.Category > 21 {
+	if r.Category < 1 {
 		return errors.New("invalid category value")
 	}
 
@@ -48,7 +48,7 @@ func (r *UpdateTransactionRequest) Validate() error {
 	if r.Amount != nil && r.Amount.LessThanOrEqual(decimal.NewFromInt(0)) {
 		return errors.New("amount must be greater than zero")
 	}
-	if r.Category != nil && (*r.Category < 1 || *r.Category > 21) {
+	if r.Category != nil && (*r.Category < 1) {
 		return errors.New("invalid category value")
 	}
 	if r.Type != nil && (*r.Type != 1 && *r.Type != 2) {

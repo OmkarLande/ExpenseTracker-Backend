@@ -8,6 +8,7 @@ import (
 	"ExpenseTracker-Backend/internal/config"
 	"ExpenseTracker-Backend/internal/database"
 	domain_auth "ExpenseTracker-Backend/internal/domain/auth"
+	domain_category "ExpenseTracker-Backend/internal/domain/category"
 	domain_appconfig "ExpenseTracker-Backend/internal/domain/config"
 	domain_report "ExpenseTracker-Backend/internal/domain/report"
 	domain_transaction "ExpenseTracker-Backend/internal/domain/transaction"
@@ -72,6 +73,7 @@ func main() {
 		domain_user.RegisterRoutes(r, userHandler, authMiddleware)
 		domain_transaction.RegisterRoutes(r, txHandler, authMiddleware)
 		domain_report.RegisterRoutes(r, reportHandler, authMiddleware)
+		domain_category.RegisterRoutes(r, dbpool, authMiddleware)
 		domain_appconfig.RegisterRoutes(r, dbpool)
 	})
 

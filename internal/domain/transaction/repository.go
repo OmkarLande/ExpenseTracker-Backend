@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	domain_category "ExpenseTracker-Backend/internal/domain/category"
 	"ExpenseTracker-Backend/internal/utils"
 
 	"github.com/jackc/pgx/v5"
@@ -24,6 +25,7 @@ type Repository interface {
 	List(ctx context.Context, userID int64, req TransactionListRequest) ([]Transaction, error)
 	GetInfo(ctx context.Context, userID int64, req TransactionInfoRequest) (*TransactionInfoResponse, error)
 	GetAnalytics(ctx context.Context, userID int64, categoryIDs []int) (*TransactionAnalyticsResponse, error)
+	CategoryAllowed(ctx context.Context, userID int64, id int) bool
 }
 
 type postgresRepository struct {
@@ -32,6 +34,23 @@ type postgresRepository struct {
 
 func NewRepository(db *pgxpool.Pool) Repository {
 	return &postgresRepository{db: db}
+}
+
+func (r *postgresRepository) CategoryAllowed(ctx context.Context, userID int64, id int) bool {
+	return domain_category.ExistsFor(ctx, r.db, userID, id)
+}
+
+// categoryIDsByName finds the user's categories whose (possibly renamed) name contains the search text.
+func (r *postgresRepository) categoryIDsByName(ctx context.Context, userID int64, q string) []int {
+	var ids []int
+	list, _ := domain_category.List(ctx, r.db, userID)
+	q = strings.ToLower(q)
+	for _, c := range list {
+		if strings.Contains(strings.ToLower(c.Name), q) {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids
 }
 
 func (r *postgresRepository) Create(ctx context.Context, tx *Transaction) error {
@@ -125,7 +144,7 @@ func (r *postgresRepository) List(ctx context.Context, userID int64, req Transac
 
 	search := strings.TrimSpace(req.Search)
 	if search != "" {
-		matchingCatIDs := utils.GetCategoryIDsByNameSearch(search)
+		matchingCatIDs := r.categoryIDsByName(ctx, userID, search)
 		if len(matchingCatIDs) > 0 {
 			conditions = append(conditions, fmt.Sprintf("(description ILIKE $%d OR category = ANY($%d))", paramCount, paramCount+1))
 			args = append(args, "%"+search+"%", matchingCatIDs)
@@ -266,7 +285,7 @@ func (r *postgresRepository) GetInfo(ctx context.Context, userID int64, req Tran
 
 	search := strings.TrimSpace(req.Search)
 	if search != "" {
-		matchingCatIDs := utils.GetCategoryIDsByNameSearch(search)
+		matchingCatIDs := r.categoryIDsByName(ctx, userID, search)
 		if len(matchingCatIDs) > 0 {
 			conditions = append(conditions, fmt.Sprintf("(description ILIKE $%d OR category = ANY($%d))", paramCount, paramCount+1))
 			args = append(args, "%"+search+"%", matchingCatIDs)

@@ -30,6 +30,9 @@ All protected endpoints require a JWT Access Token.
 | **POST** | `/api/v1/users/me/profile-picture/complete` | Finalize profile picture DB metadata & delete old photo | Yes |
 | **POST** | `/api/v1/transactions` | Create a new transaction | Yes |
 | **GET** | `/api/v1/transactions` | List user transactions with cursor pagination & filtering | Yes |
+| **GET** | `/api/v1/categories` | List the user's categories (built-in + own, edits applied, hidden ones flagged) | Yes |
+| **POST** | `/api/v1/categories` | Add an own category: `{name, type (1 expense, 2 income), icon_set, icon_name, icon_color}` | Yes |
+| **PATCH** | `/api/v1/categories/{id}` | Edit any category the user can see, or hide/restore it: any of `name, icon_set, icon_name, icon_color, hidden` | Yes |
 | **GET** | `/api/v1/transactions/info` | Fetch transaction statistics & category breakdown | Yes |
 | **GET** | `/api/v1/transactions/{id}` | Fetch a specific transaction by ID | Yes |
 | **PATCH** | `/api/v1/transactions/{id}` | Update an existing transaction | Yes |
@@ -54,7 +57,7 @@ Authorization: Bearer <jwt_access_token>
 
 | Parameter | Type | Required | Description | Default |
 | :--- | :--- | :--- | :--- | :--- |
-| `category` | `string` / `int` | No | Filter by transaction category (1 - 21). Supports single ID or comma-separated list (e.g., `1,2,3`) | - |
+| `category` | `string` / `int` | No | Filter by category id (see `GET /categories`). Supports single ID or comma-separated list (e.g., `1,2,3`) | - |
 | `category_ids` | `string` | No | Comma-separated list of category IDs (e.g., `1,2,3`) for multi-category filter | - |
 | `type` | `int` | No | Filter by transaction type (1: Expense, 2: Income) | - |
 | `status` | `int` | No | Filter by status (1: Active, 2: Deleted) | 1 (Active) |
