@@ -78,6 +78,15 @@ func TestOAuthFlowAndTool(t *testing.T) {
 	h = newHandler(pub, b, finnySecret, loadRevoker(t.TempDir()+"/revoked.json"))
 	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
+	// The landing page tells people how to connect, with this server's MCP URL.
+	home, _ := http.Get(pub + "/")
+	hb := make([]byte, 1<<16)
+	hn, _ := home.Body.Read(hb)
+	if home.StatusCode != 200 || !strings.Contains(home.Header.Get("Content-Type"), "text/html") ||
+		!strings.Contains(string(hb[:hn]), pub+"/mcp") || !strings.Contains(string(hb[:hn]), "Add custom connector") {
+		t.Fatalf("landing page: %d %q", home.StatusCode, home.Header.Get("Content-Type"))
+	}
+
 	// Unauthenticated MCP call must advertise the resource metadata.
 	resp, _ := http.Post(pub+"/mcp", "application/json", strings.NewReader(`{}`))
 	if resp.StatusCode != 401 || !strings.Contains(resp.Header.Get("WWW-Authenticate"), "oauth-protected-resource") {

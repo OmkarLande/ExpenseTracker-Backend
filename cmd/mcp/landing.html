@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Finny: connect your expenses to any AI</title>
+<meta name="description" content="Finny lets Claude, ChatGPT and other AI apps read and manage your ExpenseTracker expenses.">
+<style>
+  :root {
+    --bg: #f6f5f1; --card: #fff; --ink: #1b1d1a; --muted: #6b6f68; --line: #e3e1da;
+    --accent: #1f7a5a; --accent-ink: #fff; --code: #efede6;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101211; --card: #181b19; --ink: #ecefea; --muted: #9aa097; --line: #2a2e2b;
+      --accent: #3fb68b; --accent-ink: #07130e; --code: #202421;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink); -webkit-tap-highlight-color: transparent;
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 640px; margin: 0 auto; padding: 48px 16px 64px; animation: enter 260ms var(--ease-out) both; }
+  @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 20px; letter-spacing: -0.01em; }
+  .logo { width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 700; font-size: 17px; }
+  h1 { margin: 28px 0 10px; font-size: clamp(28px, 6vw, 38px); line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
+  .lead { margin: 0 0 24px; color: var(--muted); font-size: 17px; text-wrap: pretty; }
+  .url { display: flex; gap: 8px; align-items: stretch; }
+  .url code {
+    flex: 1; min-width: 0; padding: 12px 14px; border-radius: 10px; background: var(--card);
+    border: 1px solid var(--line); font: 15px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    overflow-x: auto; white-space: nowrap; user-select: all;
+  }
+  button {
+    font: inherit; font-weight: 600; padding: 0 18px; border-radius: 10px; cursor: pointer; border: 0;
+    background: var(--accent); color: var(--accent-ink); transition: transform 160ms var(--ease-out), opacity 160ms ease;
+  }
+  button:active { transform: scale(0.97); }
+  h2 { margin: 36px 0 12px; font-size: 18px; letter-spacing: -0.01em; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px 18px; }
+  details { padding: 14px 0; border-top: 1px solid var(--line); }
+  details:first-child { border-top: 0; }
+  summary { cursor: pointer; font-weight: 600; list-style: none; display: flex; justify-content: space-between; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; color: var(--muted); font-weight: 400; }
+  details[open] summary::after { content: "–"; }
+  details p, details ol { margin: 10px 0 0; color: var(--muted); font-size: 15px; }
+  details ol { padding-left: 20px; }
+  details code, .fine code { background: var(--code); padding: 2px 6px; border-radius: 6px; font: 13.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--ink); word-break: break-all; }
+  ul.can { margin: 0; padding-left: 20px; color: var(--muted); }
+  ul.can li { margin: 4px 0; }
+  ul.can b { color: var(--ink); font-weight: 600; }
+  .fine { margin-top: 36px; font-size: 13.5px; color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { main { animation: none; } button { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><span class="logo">F</span> Finny</div>
+  <h1>Connect your expenses to any AI</h1>
+  <p class="lead">Ask Claude, ChatGPT or any MCP-compatible AI about your spending, add expenses by chatting, and email yourself reports. You sign in once with your ExpenseTracker account.</p>
+
+  <div class="url">
+    <code id="u">{{.URL}}</code>
+    <button id="copy" type="button">Copy</button>
+  </div>
+
+  <h2>How to connect</h2>
+  <div class="card">
+    <details open>
+      <summary>Claude (web, desktop, mobile)</summary>
+      <ol>
+        <li>Open Settings, then Connectors.</li>
+        <li>Choose <b>Add custom connector</b>.</li>
+        <li>Paste the URL above and save.</li>
+        <li>Press Connect, sign in with your ExpenseTracker email and password, then allow.</li>
+      </ol>
+    </details>
+    <details>
+      <summary>ChatGPT</summary>
+      <ol>
+        <li>Open Settings, then Connectors, and turn on developer mode if asked.</li>
+        <li>Add a new connector and paste the URL above.</li>
+        <li>Choose OAuth when asked for authentication, then sign in.</li>
+      </ol>
+    </details>
+    <details>
+      <summary>Claude Code</summary>
+      <p>Run <code>claude mcp add --transport http finny {{.URL}}</code>, then type <code>/mcp</code> inside Claude Code and choose Finny to sign in.</p>
+    </details>
+    <details>
+      <summary>Cursor, VS Code and other apps</summary>
+      <p>Add a remote MCP server of type <b>Streamable HTTP</b> with the URL above. The app finds the sign-in on its own.</p>
+    </details>
+  </div>
+
+  <h2>What your AI can do</h2>
+  <div class="card" style="padding-top:14px;padding-bottom:14px">
+    <ul class="can">
+      <li><b>Add and edit</b> expenses and income by describing them.</li>
+      <li><b>Search and filter</b> by date, category, type or text.</li>
+      <li><b>Summarise</b> spending with totals, category breakdowns and weekly, monthly and yearly trends.</li>
+      <li><b>Email reports</b> for any date range.</li>
+    </ul>
+  </div>
+
+  <p class="fine">Finny only sees what your account can see. To disconnect every AI app at once, ask your AI to run <code>sign_out_everywhere</code>.</p>
+</main>
+<script>
+  var b = document.getElementById("copy"), t = document.getElementById("u").textContent, timer;
+  b.addEventListener("click", function () {
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () {
+      b.textContent = "Copied"; clearTimeout(timer); timer = setTimeout(function () { b.textContent = "Copy"; }, 1600);
+    }, function () {
+      var r = document.createRange(); r.selectNodeContents(document.getElementById("u"));
+      var s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = "Press Ctrl+C";
+    });
+  });
+</script>
+</body>
+</html>

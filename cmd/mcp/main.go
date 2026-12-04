@@ -7,8 +7,10 @@ package main
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"io"
 	"log"
 	"net/http"
@@ -25,6 +27,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 )
+
+//go:embed landing.html
+var landingHTML string
+
+var landingTmpl = template.Must(template.New("landing").Parse(landingHTML))
 
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
@@ -74,8 +81,16 @@ func newHandler(pub string, b *backend, secret string, rev *revoker) http.Handle
 	mux.Handle("/.well-known/oauth-protected-resource", meta)
 	mux.Handle("/.well-known/oauth-protected-resource/mcp", meta)
 	mux.Handle("/mcp", mcpHandler)
+	var landing bytes.Buffer
+	if err := landingTmpl.Execute(&landing, map[string]string{"URL": pub + "/mcp"}); err != nil {
+		log.Fatal(err)
+	}
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		utils.WriteJSON(w, 200, map[string]string{"mcp": "Finny", "endpoint": pub + "/mcp"})
+		h := w.Header()
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("X-Frame-Options", "DENY")
+		w.Write(landing.Bytes())
 	})
 	return cors(mux)
 }
