@@ -245,7 +245,7 @@ func (h *Handler) buildAndSend(ctx context.Context, userID int64, from, to time.
 	defer rows.Close()
 
 	th := h.loadTheme(ctx)
-	names := domain_category.Names(ctx, h.db, userID)
+	names := domain_category.Labels(ctx, h.db, userID)
 	d := emailData{Theme: th, Name: name, Period: period(from, to)}
 	var exps, incs []ranked
 	income, expense := decimal.Zero, decimal.Zero

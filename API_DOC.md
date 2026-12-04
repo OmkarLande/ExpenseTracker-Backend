@@ -30,9 +30,9 @@ All protected endpoints require a JWT Access Token.
 | **POST** | `/api/v1/users/me/profile-picture/complete` | Finalize profile picture DB metadata & delete old photo | Yes |
 | **POST** | `/api/v1/transactions` | Create a new transaction | Yes |
 | **GET** | `/api/v1/transactions` | List user transactions with cursor pagination & filtering | Yes |
-| **GET** | `/api/v1/categories` | List the user's categories (built-in + own, edits applied, hidden ones flagged) | Yes |
-| **POST** | `/api/v1/categories` | Add an own category: `{name, type (1 expense, 2 income), icon_set, icon_name, icon_color}` | Yes |
-| **PATCH** | `/api/v1/categories/{id}` | Edit any category the user can see, or hide/restore it: any of `name, icon_set, icon_name, icon_color, hidden` | Yes |
+| **GET** | `/api/v1/categories` | List the user's categories (built-in + own, edits applied, soft-deleted ones flagged `deleted`) | Yes |
+| **POST** | `/api/v1/categories` | Add an own category: `{name, type (1 expense, 2 income), icon_set, icon_name, icon_color, emoji?}` | Yes |
+| **PATCH** | `/api/v1/categories/{id}` | Edit any category the user can see, or soft-delete it: any of `name, icon_set, icon_name, icon_color, emoji` (`""` clears it), `deleted` (`true` removes it for this user only; past transactions keep its name) | Yes |
 | **GET** | `/api/v1/transactions/info` | Fetch transaction statistics & category breakdown | Yes |
 | **GET** | `/api/v1/transactions/{id}` | Fetch a specific transaction by ID | Yes |
 | **PATCH** | `/api/v1/transactions/{id}` | Update an existing transaction | Yes |

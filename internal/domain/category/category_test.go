@@ -15,6 +15,11 @@ func TestInputValid(t *testing.T) {
 		{"bad set", input{IconSet: s("Other")}, false},
 		{"bad color", input{IconColor: s("red")}, false},
 		{"bad icon", input{IconName: s("Paw Print")}, false},
+		{"emoji", input{Emoji: s("🐶")}, true},
+		{"emoji sequence", input{Emoji: s("👨‍👩‍👧")}, true},
+		{"clear emoji", input{Emoji: s("")}, true},
+		{"text as emoji", input{Emoji: s("abc")}, false},
+		{"too many", input{Emoji: s("🐶🐶🐶🐶🐶🐶🐶🐶🐶")}, false},
 	}
 	for _, c := range cases {
 		if got := c.in.valid() == ""; got != c.ok {

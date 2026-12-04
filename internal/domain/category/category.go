@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"ExpenseTracker-Backend/internal/utils"
@@ -20,7 +21,7 @@ const maxCustom = 50
 const listSQL = `
 	SELECT c.id, COALESCE(o.name, c.name), c.type, COALESCE(o.icon_set, c.icon_set),
 	       COALESCE(o.icon_name, c.icon_name), COALESCE(o.icon_color, c.icon_color),
-	       COALESCE(o.hidden, false), c.user_id IS NULL
+	       COALESCE(NULLIF(COALESCE(o.emoji, c.emoji), ''), ''), o.deleted_at IS NOT NULL, c.user_id IS NULL
 	FROM categories c
 	LEFT JOIN user_category_overrides o ON o.category_id = c.id AND o.user_id = $1
 	WHERE c.user_id IS NULL OR c.user_id = $1
@@ -33,7 +34,8 @@ type Category struct {
 	IconSet   string `json:"icon_set"`
 	IconName  string `json:"icon_name"`
 	IconColor string `json:"icon_color"`
-	Hidden    bool   `json:"hidden"`
+	Emoji     string `json:"emoji"`   // optional; shown instead of the icon
+	Deleted   bool   `json:"deleted"` // soft-deleted by this user: hidden everywhere, but old transactions keep its name
 	BuiltIn   bool   `json:"built_in"`
 }
 
@@ -43,7 +45,8 @@ type input struct {
 	IconSet   *string `json:"icon_set"`
 	IconName  *string `json:"icon_name"`
 	IconColor *string `json:"icon_color"`
-	Hidden    *bool   `json:"hidden"`
+	Emoji     *string `json:"emoji"` // "" clears it
+	Deleted   *bool   `json:"deleted"`
 }
 
 var (
@@ -68,7 +71,26 @@ func (in *input) valid() string {
 	if in.IconColor != nil && !hexColor.MatchString(*in.IconColor) {
 		return "icon_color must be #RRGGBB"
 	}
+	if in.Emoji != nil {
+		*in.Emoji = strings.TrimSpace(*in.Emoji)
+		if !validEmoji(*in.Emoji) {
+			return "emoji must be one emoji"
+		}
+	}
 	return ""
+}
+
+// validEmoji accepts "" (none) or up to 8 runes (ZWJ sequences and flags are several) with no plain ASCII letters, spaces or control characters.
+func validEmoji(e string) bool {
+	if utf8.RuneCountInString(e) > 8 {
+		return false
+	}
+	for _, r := range e {
+		if unicode.IsControl(r) || unicode.IsSpace(r) || (r < 128 && unicode.IsLetter(r)) {
+			return false
+		}
+	}
+	return true
 }
 
 // List returns every category the user can see, in one shape for the app, the search and the reports.
@@ -81,7 +103,7 @@ func List(ctx context.Context, db *pgxpool.Pool, userID int64) ([]Category, erro
 	out := []Category{}
 	for rows.Next() {
 		var c Category
-		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.IconSet, &c.IconName, &c.IconColor, &c.Hidden, &c.BuiltIn); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &c.IconSet, &c.IconName, &c.IconColor, &c.Emoji, &c.Deleted, &c.BuiltIn); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -89,14 +111,22 @@ func List(ctx context.Context, db *pgxpool.Pool, userID int64) ([]Category, erro
 	return out, rows.Err()
 }
 
-// Names maps category id to the user's own name for it (used by emails).
-func Names(ctx context.Context, db *pgxpool.Pool, userID int64) map[int]string {
+// Labels maps category id to how the user sees it in emails: their own name, with the emoji in front if they chose one.
+// Deleted categories are included so past transactions keep a name.
+func Labels(ctx context.Context, db *pgxpool.Pool, userID int64) map[int]string {
 	list, _ := List(ctx, db, userID)
 	m := make(map[int]string, len(list))
 	for _, c := range list {
-		m[c.ID] = c.Name
+		m[c.ID] = c.Label()
 	}
 	return m
+}
+
+func (c Category) Label() string {
+	if c.Emoji != "" {
+		return c.Emoji + " " + c.Name
+	}
+	return c.Name
 }
 
 // ExistsFor reports whether the user may put a transaction in this category.
@@ -156,9 +186,9 @@ func RegisterRoutes(r chi.Router, db *pgxpool.Pool, auth func(http.Handler) http
 			}
 			var id int
 			err := db.QueryRow(req.Context(), `
-				INSERT INTO categories (user_id, name, type, icon_set, icon_name, icon_color)
-				VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-				uid, *in.Name, in.Type, *in.IconSet, *in.IconName, *in.IconColor).Scan(&id)
+				INSERT INTO categories (user_id, name, type, icon_set, icon_name, icon_color, emoji)
+				VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,'')) RETURNING id`,
+				uid, *in.Name, in.Type, *in.IconSet, *in.IconName, *in.IconColor, in.Emoji).Scan(&id)
 			if err != nil {
 				fail(w, http.StatusInternalServerError, "could not create category")
 				return
@@ -188,15 +218,17 @@ func RegisterRoutes(r chi.Router, db *pgxpool.Pool, auth func(http.Handler) http
 				return
 			}
 			_, err = db.Exec(req.Context(), `
-				INSERT INTO user_category_overrides (user_id, category_id, name, icon_set, icon_name, icon_color, hidden)
-				VALUES ($1,$2,$3,$4,$5,$6,COALESCE($7,false))
+				INSERT INTO user_category_overrides (user_id, category_id, name, icon_set, icon_name, icon_color, emoji, deleted_at)
+				VALUES ($1,$2,$3,$4,$5,$6,$7, CASE WHEN $8::bool THEN NOW() END)
 				ON CONFLICT (user_id, category_id) DO UPDATE SET
 				  name = COALESCE($3, user_category_overrides.name),
 				  icon_set = COALESCE($4, user_category_overrides.icon_set),
 				  icon_name = COALESCE($5, user_category_overrides.icon_name),
 				  icon_color = COALESCE($6, user_category_overrides.icon_color),
-				  hidden = COALESCE($7, user_category_overrides.hidden)`,
-				uid, id, in.Name, in.IconSet, in.IconName, in.IconColor, in.Hidden)
+				  emoji = COALESCE($7, user_category_overrides.emoji),
+				  deleted_at = CASE WHEN $8::bool IS NULL THEN user_category_overrides.deleted_at
+				                    WHEN $8::bool THEN COALESCE(user_category_overrides.deleted_at, NOW()) END`,
+				uid, id, in.Name, in.IconSet, in.IconName, in.IconColor, in.Emoji, in.Deleted)
 			if err != nil {
 				fail(w, http.StatusInternalServerError, "could not update category")
 				return
