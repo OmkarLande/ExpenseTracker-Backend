@@ -198,10 +198,14 @@ func (r *postgresRepository) List(ctx context.Context, userID int64, req Transac
 				args = append(args, cursorAmount, req.AfterID)
 				paramCount += 2
 			}
-		default: // default/newest (id desc)
-			conditions = append(conditions, fmt.Sprintf("id < $%d", paramCount))
-			args = append(args, req.AfterID)
-			paramCount++
+		default: // newest: date desc, then id desc for rows on the same date
+			var cursorDate time.Time
+			cursorErr = r.db.QueryRow(ctx, "SELECT date FROM transactions WHERE id = $1", req.AfterID).Scan(&cursorDate)
+			if cursorErr == nil {
+				conditions = append(conditions, fmt.Sprintf("(date < $%d OR (date = $%d AND id < $%d))", paramCount, paramCount, paramCount+1))
+				args = append(args, cursorDate, req.AfterID)
+				paramCount += 2
+			}
 		}
 	}
 
@@ -211,7 +215,7 @@ func (r *postgresRepository) List(ctx context.Context, userID int64, req Transac
 	case "amount_desc":
 		orderClause = "ORDER BY amount DESC, id DESC"
 	default:
-		orderClause = "ORDER BY id DESC"
+		orderClause = "ORDER BY date DESC, id DESC"
 	}
 
 	limit := req.Limit
