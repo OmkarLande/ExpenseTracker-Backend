@@ -1,11 +1,25 @@
 package domain_auth
 
 import (
+	"html/template"
 	"io"
+
+	"ExpenseTracker-Backend/internal/utils"
 	"mime/quotedprintable"
 	"strings"
 	"testing"
 )
+
+func TestResetTemplateIsEmbedded(t *testing.T) {
+	tmpl, err := template.ParseFS(utils.Templates, "templates/reset_password.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	if err := tmpl.Execute(&b, struct{ OTP string }{"123456"}); err != nil || !strings.Contains(b.String(), "123456") {
+		t.Fatalf("render: %v", err)
+	}
+}
 
 func TestHTMLMessageIsSevenBitAndRoundTrips(t *testing.T) {
 	html := "<p>🍔 Contro · 💸 Salary · ₹1,200.00 – ok</p>"

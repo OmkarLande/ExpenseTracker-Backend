@@ -39,6 +39,10 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.service.Register(r.Context(), req); err != nil {
+		if errors.Is(err, ErrEmailTaken) {
+			writeError(w, http.StatusConflict, err)
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -127,7 +131,7 @@ func (h *Handler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.service.ForgotPassword(r.Context(), req.Email); err != nil {
+	if err := h.service.ForgotPassword(r.Context(), normalizeEmail(req.Email)); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -142,7 +146,12 @@ func (h *Handler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.service.ResetPassword(r.Context(), req.OTP, req.NewPassword); err != nil {
+	if err := req.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := h.service.ResetPassword(r.Context(), req.Email, req.OTP, req.NewPassword); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}

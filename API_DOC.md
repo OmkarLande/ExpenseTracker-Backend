@@ -22,7 +22,7 @@ All protected endpoints require a JWT Access Token.
 | **POST** | `/api/v1/auth/refresh` | Refresh access token | No |
 | **POST** | `/api/v1/auth/verify-email` | Verify user email | No |
 | **POST** | `/api/v1/auth/forgot-password` | Request password reset email | No |
-| **POST** | `/api/v1/auth/reset-password` | Reset password using token | No |
+| **POST** | `/api/v1/auth/reset-password` | Reset password: `{email, otp, new_password}` (OTP from the forgot-password email) | No |
 | **POST** | `/api/v1/auth/logout` | Logout user | Yes |
 | **GET** | `/api/v1/users/me` | Fetch active user profile | Yes |
 | **PATCH** | `/api/v1/users/me` | Update name/bio/photo_url (No file uploads) | Yes |

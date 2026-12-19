@@ -8,9 +8,9 @@ import (
 	"mime"
 	"mime/quotedprintable"
 	"net/smtp"
-	"path/filepath"
 
 	"ExpenseTracker-Backend/internal/config"
+	"ExpenseTracker-Backend/internal/utils"
 )
 
 type EmailSender struct {
@@ -22,23 +22,17 @@ func NewEmailSender(cfg *config.Config) *EmailSender {
 }
 
 func (s *EmailSender) SendTemplateEmail(to string, subject string, templateName string, data interface{}) error {
-	// Parse HTML template
-	templatePath := filepath.Join("internal", "utils", "templates", templateName)
-	tmpl, err := template.ParseFiles(templatePath)
+	tmpl, err := template.ParseFS(utils.Templates, "templates/"+templateName)
 	if err != nil {
 		return fmt.Errorf("could not parse template: %w", err)
 	}
 
 	var body bytes.Buffer
-	mimeHeaders := "MIME-version: 1.0;\nContent-Type: text/html; charset=\"UTF-8\";\n\n"
-	body.Write([]byte(fmt.Sprintf("Subject: %s\n%s\n\n", subject, mimeHeaders)))
-
-	err = tmpl.Execute(&body, data)
-	if err != nil {
+	if err = tmpl.Execute(&body, data); err != nil {
 		return fmt.Errorf("could not execute template: %w", err)
 	}
 
-	return s.send(to, body.Bytes())
+	return s.SendHTML(to, subject, body.String())
 }
 
 // send delivers a raw RFC 822 message over SMTP.

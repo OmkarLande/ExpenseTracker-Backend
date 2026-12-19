@@ -2,9 +2,29 @@ package domain_auth
 
 import (
 	"errors"
+	"regexp"
+	"strings"
 	"time"
-    "regexp"
+	"unicode/utf8"
 )
+
+// Phone keyboards capitalise the first letter and add a trailing space after an autofill
+// suggestion, so emails are trimmed and lowercased before they are checked or looked up.
+func normalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
+var emailRegex = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]{2,}$`)
+
+func validatePassword(p string) error {
+	if utf8.RuneCountInString(p) < 6 {
+		return errors.New("password must be at least 6 characters")
+	}
+	if len(p) > 72 { // bcrypt refuses longer input
+		return errors.New("password must be at most 72 characters")
+	}
+	return nil
+}
 
 // Request
 type RegisterUserRequest struct {
@@ -14,17 +34,15 @@ type RegisterUserRequest struct {
 }
 
 func (r *RegisterUserRequest) Validate() error {
-    if r.Email == "" || r.Name == "" || r.Password == "" {
-        return errors.New("missing required fields")
-    }
-    emailRegex := regexp.MustCompile(`^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,4}$`)
-    if !emailRegex.MatchString(r.Email) {
-        return errors.New("invalid email format")
-    }
-    if len(r.Password) < 6 {
-        return errors.New("password must be at least 6 characters")
-    }
-    return nil
+	r.Email = normalizeEmail(r.Email)
+	r.Name = strings.TrimSpace(r.Name)
+	if r.Email == "" || r.Name == "" || r.Password == "" {
+		return errors.New("missing required fields")
+	}
+	if !emailRegex.MatchString(r.Email) {
+		return errors.New("invalid email format")
+	}
+	return validatePassword(r.Password)
 }
 
 type LoginUserRequest struct {
@@ -33,10 +51,11 @@ type LoginUserRequest struct {
 }
 
 func (r *LoginUserRequest) Validate() error {
-    if r.Email == "" || r.Password == "" {
-        return errors.New("missing required fields")
-    }
-    return nil
+	r.Email = normalizeEmail(r.Email)
+	if r.Email == "" || r.Password == "" {
+		return errors.New("missing required fields")
+	}
+	return nil
 }
 
 type VerifyEmailRequest struct {
@@ -44,12 +63,22 @@ type VerifyEmailRequest struct {
 }
 
 type ForgotPasswordRequest struct {
-    Email string `json:"email"`
+	Email string `json:"email"`
 }
 
 type ResetPasswordRequest struct {
-    OTP string `json:"otp"`
-    NewPassword string `json:"new_password"`
+	Email       string `json:"email"`
+	OTP         string `json:"otp"`
+	NewPassword string `json:"new_password"`
+}
+
+func (r *ResetPasswordRequest) Validate() error {
+	r.Email = normalizeEmail(r.Email)
+	r.OTP = strings.TrimSpace(r.OTP)
+	if r.Email == "" || r.OTP == "" || r.NewPassword == "" {
+		return errors.New("missing required fields")
+	}
+	return validatePassword(r.NewPassword)
 }
 
 // Response

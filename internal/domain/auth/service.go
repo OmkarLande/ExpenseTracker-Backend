@@ -18,7 +18,7 @@ type Service interface {
 	Logout(ctx context.Context, userID int64) error
 	VerifyEmail(ctx context.Context, token string) error
 	ForgotPassword(ctx context.Context, email string) error
-	ResetPassword(ctx context.Context, otp, newPassword string) error
+	ResetPassword(ctx context.Context, email, otp, newPassword string) error
 }
 
 type service struct {
@@ -155,7 +155,31 @@ func (s *service) ForgotPassword(ctx context.Context, email string) error {
 	return nil
 }
 
-// TODO: Complete this function
-func (s *service) ResetPassword(ctx context.Context, otp, newPassword string) error {
-	return errors.New("reset password logic requires lookup by email and OTP comparison")
+var errBadOTP = errors.New("invalid or expired otp")
+
+func (s *service) ResetPassword(ctx context.Context, email, otp, newPassword string) error {
+	user, err := s.repo.GetUserByEmail(ctx, email)
+	if err != nil {
+		return errBadOTP
+	}
+	codes, err := s.repo.GetActiveResetOTPs(ctx, user.ID)
+	if err != nil {
+		return err
+	}
+	for _, c := range codes {
+		if !CheckOTPHash(otp, c.Hash) {
+			continue
+		}
+		hash, err := HashPassword(newPassword)
+		if err != nil {
+			return err
+		}
+		if err := s.repo.UpdatePassword(ctx, user.ID, hash); err != nil {
+			return err
+		}
+		_ = s.repo.MarkOTPAsUsed(ctx, c.ID)
+		_ = s.repo.DeleteSession(ctx, user.ID) // sign out other devices
+		return nil
+	}
+	return errBadOTP
 }
