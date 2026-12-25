@@ -19,11 +19,11 @@ All protected endpoints require a JWT Access Token.
 | :--- | :--- | :--- | :--- |
 | **POST** | `/api/v1/auth/register` | Register a new user | No |
 | **POST** | `/api/v1/auth/login` | Login and get access/refresh tokens | No |
-| **POST** | `/api/v1/auth/refresh` | Refresh access token | No |
+| **POST** | `/api/v1/auth/refresh` | New access token. The refresh token stays the same and lasts 7 days from last use | No |
 | **POST** | `/api/v1/auth/verify-email` | Verify user email | No |
 | **POST** | `/api/v1/auth/forgot-password` | Request password reset email | No |
 | **POST** | `/api/v1/auth/reset-password` | Reset password: `{email, otp, new_password}` (OTP from the forgot-password email) | No |
-| **POST** | `/api/v1/auth/logout` | Logout user | Yes |
+| **POST** | `/api/v1/auth/logout` | Logout user on every device | Yes |
 | **GET** | `/api/v1/users/me` | Fetch active user profile | Yes |
 | **PATCH** | `/api/v1/users/me` | Update name/bio/photo_url (No file uploads) | Yes |
 | **POST** | `/api/v1/users/me/profile-picture/presign` | Generate AWS S3 upload pre-signed PUT URL | Yes |
@@ -280,6 +280,7 @@ Provides weekly, monthly, and yearly transaction aggregates for dashboard charti
 | `400 Bad Request` | Invalid inputs or failed validation | Exceeding S3 limits, invalid content-type |
 | `401 Unauthorized` | Missing, invalid, or expired JWT | Request without valid Authorization header |
 | `404 Not Found` | Resource not found or no ownership | Attempting to fetch/update another user's transaction |
+| `429 Too Many Requests` | Rate limited | Over 10 requests/s per IP (burst 20); sign-in and password routes: burst 10, then one per 3 s; password reset: 5 tries per account, then one per 15 min |
 | `500 Server Error` | Database connection errors or S3 panic | General backend issues |
 
 ---

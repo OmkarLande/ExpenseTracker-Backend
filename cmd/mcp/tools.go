@@ -204,7 +204,7 @@ func call(ctx context.Context, r *mcp.CallToolRequest, b *backend, method, path 
 	if err != nil {
 		return nil, nil, err
 	}
-	out, err := b.do(ctx, tok, method, path, q, body)
+	out, err := b.do(withClient(ctx, r.Extra.Header), tok, method, path, q, body)
 	if err != nil {
 		return nil, nil, err
 	}

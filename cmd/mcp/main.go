@@ -60,7 +60,9 @@ func main() {
 
 	addr := ":" + env("FINNY_PORT", "8091")
 	log.Println("Finny listening on " + addr + " as " + pub)
-	log.Fatal(http.ListenAndServe(addr, newHandler(pub, b, secret, rev)))
+	// No read or write timeout: /mcp holds streams open.
+	srv := &http.Server{Addr: addr, Handler: newHandler(pub, b, secret, rev), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	log.Fatal(srv.ListenAndServe())
 }
 
 func newHandler(pub string, b *backend, secret string, rev *revoker) http.Handler {
@@ -143,8 +145,21 @@ func cors(next http.Handler) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(withClient(r.Context(), r.Header)))
 	})
+}
+
+type clientKey struct{}
+
+// withClient remembers who called Finny, so the API rate limits that person and not all of Finny.
+func withClient(ctx context.Context, h http.Header) context.Context {
+	return context.WithValue(ctx, clientKey{}, h.Get("X-Forwarded-For"))
+}
+
+func forwardClient(ctx context.Context, req *http.Request) {
+	if ip, _ := ctx.Value(clientKey{}).(string); ip != "" {
+		req.Header.Set("X-Forwarded-For", ip)
+	}
 }
 
 // backend talks to the ExpenseTracker REST API with tokens the API itself issued.
@@ -170,6 +185,7 @@ func (b *backend) tokens(ctx context.Context, path string, in map[string]string)
 	body, _ := json.Marshal(in)
 	req, _ := http.NewRequestWithContext(ctx, "POST", b.base+"/api/v1"+path, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	forwardClient(ctx, req)
 	resp, err := b.hc.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("could not reach the ExpenseTracker API")
@@ -215,6 +231,7 @@ func (b *backend) do(ctx context.Context, token, method, path string, q url.Valu
 		return "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
+	forwardClient(ctx, req)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

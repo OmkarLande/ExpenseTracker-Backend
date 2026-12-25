@@ -583,6 +583,10 @@ func (h *Handler) RunDue(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
+	// Sending every report can outlast the server's timeouts, which would cancel ctx midway.
+	rc := http.NewResponseController(w)
+	rc.SetReadDeadline(time.Time{})
+	rc.SetWriteDeadline(time.Time{})
 	ctx := r.Context()
 	rows, err := h.db.Query(ctx, `SELECT id, user_id, frequency, next_run_at FROM report_schedules WHERE enabled AND next_run_at <= NOW()`)
 	if err != nil {

@@ -87,7 +87,12 @@ func (h *Handler) RefreshToken(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.service.RefreshToken(r.Context(), req)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, err)
+		// The app signs the user out on 401, so a database hiccup must not look like one.
+		if errors.Is(err, ErrInvalidSession) {
+			writeError(w, http.StatusUnauthorized, err)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 
@@ -132,6 +137,10 @@ func (h *Handler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.service.ForgotPassword(r.Context(), normalizeEmail(req.Email)); err != nil {
+		if errors.Is(err, ErrTooManyResets) {
+			writeError(w, http.StatusTooManyRequests, err)
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -152,6 +161,10 @@ func (h *Handler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.service.ResetPassword(r.Context(), req.Email, req.OTP, req.NewPassword); err != nil {
+		if errors.Is(err, ErrTooManyResets) {
+			writeError(w, http.StatusTooManyRequests, err)
+			return
+		}
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}

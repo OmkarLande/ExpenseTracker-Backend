@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"time"
 
 	"ExpenseTracker-Backend/internal/config"
 	"ExpenseTracker-Backend/internal/database"
@@ -64,7 +65,7 @@ func main() {
 	r.Use(middleware.RecoveryMiddleware())
 	r.Use(middleware.LoggerMiddleware())
 	r.Use(middleware.TimezoneMiddleware())
-	r.Use(middleware.RateLimitMiddleware())
+	r.Use(middleware.RateLimitMiddleware(10, 20))
 
 	authMiddleware := middleware.AuthMiddleware(cfg.JWTSecret)
 
@@ -99,7 +100,15 @@ func main() {
 	// Start server
 	fmt.Println("Server running on port:", cfg.Port)
 	addr := fmt.Sprintf(":%s", cfg.Port)
-	if err := http.ListenAndServe(addr, r); err != nil {
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           r,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal("Server error:", err)
 	}
 }
