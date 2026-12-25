@@ -2,14 +2,23 @@ package domain_auth
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log"
 	"time"
 
 	"ExpenseTracker-Backend/internal/config"
 	domain_user "ExpenseTracker-Backend/internal/domain/user"
+	"ExpenseTracker-Backend/internal/middleware"
 	"ExpenseTracker-Backend/internal/utils"
+
+	"golang.org/x/time/rate"
 )
+
+// sessionTTL is how long a session lasts without being used.
+const sessionTTL = 7 * 24 * time.Hour
 
 type Service interface {
 	Register(ctx context.Context, req RegisterUserRequest) error
@@ -25,6 +34,9 @@ type service struct {
 	repo        Repository
 	emailSender *EmailSender
 	config      *config.Config
+
+	// Per account, whatever the IP: a 6-digit code must not be guessable from many addresses.
+	resetCodes, resetGuesses *middleware.KeyedLimiter
 }
 
 func NewService(repo Repository, emailSender *EmailSender, cfg *config.Config) Service {
@@ -32,6 +44,10 @@ func NewService(repo Repository, emailSender *EmailSender, cfg *config.Config) S
 		repo:        repo,
 		emailSender: emailSender,
 		config:      cfg,
+
+		// Five at once, then one every 15 minutes.
+		resetCodes:   middleware.NewKeyedLimiter(rate.Every(15*time.Minute), 5),
+		resetGuesses: middleware.NewKeyedLimiter(rate.Every(15*time.Minute), 5),
 	}
 }
 
@@ -53,7 +69,7 @@ func (s *service) Register(ctx context.Context, req RegisterUserRequest) error {
 	}
 
 	// Generate email verification token 
-	// token, _, _, err := utils.GenerateTokens(user.ID, s.config.JWTSecret)
+	// token, _, err := utils.GenerateAccessToken(user.ID, s.config.JWTSecret)
 	// if err == nil {
 		// _ = s.emailSender.SendVerificationEmail(user.Email, token)
 	// }
@@ -75,47 +91,40 @@ func (s *service) Login(ctx context.Context, req LoginUserRequest) (*LoginUserRe
 		return nil, errors.New("invalid email or password")
 	}
 
-	accessToken, refreshToken, expiresAt, err := utils.GenerateTokens(user.ID, s.config.JWTSecret)
-	if err != nil {
+	refreshToken := rand.Text()
+	if err := s.repo.CreateSession(ctx, user.ID, hashToken(refreshToken), time.Now().Add(sessionTTL)); err != nil {
 		return nil, err
 	}
-
-	refreshHash, _ := HashPassword(refreshToken)
-	refreshExpires := time.Now().Add(7 * 24 * time.Hour)
-	err = s.repo.CreateSession(ctx, user.ID, refreshHash, refreshExpires)
-	if err != nil {
-		return nil, err
-	}
-
-	return &LoginUserResponse{
-		AccessToken:  accessToken,
-		RefreshToken: refreshToken,
-		ExpiresAt:    expiresAt,
-	}, nil
+	return s.tokens(user.ID, refreshToken)
 }
 
+// RefreshToken returns a new access token and keeps the session alive for another sessionTTL. The
+// refresh token itself stays the same: the app renews from several requests at once, and a response
+// lost on a bad connection must not sign the user out.
 func (s *service) RefreshToken(ctx context.Context, req RefreshTokenRequest) (*LoginUserResponse, error) {
-	claims, err := utils.ValidateAccessToken(req.RefreshToken, s.config.JWTSecret)
-	if err != nil {
-		return nil, errors.New("invalid refresh token")
-	}
-    
-	accessToken, refreshToken, expiresAt, err := utils.GenerateTokens(claims.UserID, s.config.JWTSecret)
+	userID, err := s.repo.ExtendSession(ctx, hashToken(req.RefreshToken), time.Now().Add(sessionTTL))
 	if err != nil {
 		return nil, err
 	}
-	
-	refreshHash, _ := HashPassword(refreshToken)
-	refreshExpires := time.Now().Add(7 * 24 * time.Hour)
-	_ = s.repo.CreateSession(ctx, claims.UserID, refreshHash, refreshExpires)
-
-	return &LoginUserResponse{
-		AccessToken:  accessToken,
-		RefreshToken: refreshToken,
-		ExpiresAt:    expiresAt,
-	}, nil
+	return s.tokens(userID, req.RefreshToken)
 }
 
+func (s *service) tokens(userID int64, refreshToken string) (*LoginUserResponse, error) {
+	accessToken, expiresAt, err := utils.GenerateAccessToken(userID, s.config.JWTSecret)
+	if err != nil {
+		return nil, err
+	}
+	return &LoginUserResponse{AccessToken: accessToken, RefreshToken: refreshToken, ExpiresAt: expiresAt}, nil
+}
+
+// hashToken is how refresh tokens are stored. They are 128 random bits, so a fast hash is enough,
+// and unlike bcrypt it can be looked up.
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// Logout ends every session of the user, on all devices.
 func (s *service) Logout(ctx context.Context, userID int64) error {
 	return s.repo.DeleteSession(ctx, userID)
 }
@@ -130,6 +139,9 @@ func (s *service) VerifyEmail(ctx context.Context, token string) error {
 }
 
 func (s *service) ForgotPassword(ctx context.Context, email string) error {
+	if !s.resetCodes.Allow(email) {
+		return ErrTooManyResets
+	}
 	user, err := s.repo.GetUserByEmail(ctx, email)
 	if err != nil {
 		return nil
@@ -155,9 +167,16 @@ func (s *service) ForgotPassword(ctx context.Context, email string) error {
 	return nil
 }
 
-var errBadOTP = errors.New("invalid or expired otp")
+var (
+	errBadOTP        = errors.New("invalid or expired otp")
+	ErrTooManyResets = errors.New("too many attempts, please try again in 15 minutes")
+)
 
 func (s *service) ResetPassword(ctx context.Context, email, otp, newPassword string) error {
+	// Checked before the lookup, so it says nothing about whether the account exists.
+	if !s.resetGuesses.Allow(email) {
+		return ErrTooManyResets
+	}
 	user, err := s.repo.GetUserByEmail(ctx, email)
 	if err != nil {
 		return errBadOTP
@@ -174,12 +193,7 @@ func (s *service) ResetPassword(ctx context.Context, email, otp, newPassword str
 		if err != nil {
 			return err
 		}
-		if err := s.repo.UpdatePassword(ctx, user.ID, hash); err != nil {
-			return err
-		}
-		_ = s.repo.MarkOTPAsUsed(ctx, c.ID)
-		_ = s.repo.DeleteSession(ctx, user.ID) // sign out other devices
-		return nil
+		return s.repo.ResetPassword(ctx, user.ID, hash)
 	}
 	return errBadOTP
 }

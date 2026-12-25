@@ -15,18 +15,20 @@ type Repository interface {
 	GetUserByEmail(ctx context.Context, email string) (*domain_user.User, error)
 	CreateUser(ctx context.Context, user *domain_user.User) error
 	UpdateUserEmailVerified(ctx context.Context, userID int64) error
-	UpdatePassword(ctx context.Context, userID int64, passwordHash string) error
+	ResetPassword(ctx context.Context, userID int64, passwordHash string) error
 
 	CreateSession(ctx context.Context, userID int64, refreshTokenHash string, expiresAt time.Time) error
-	GetSessionByRefreshTokenHash(ctx context.Context, hash string) (int64, error)
+	ExtendSession(ctx context.Context, refreshTokenHash string, expiresAt time.Time) (int64, error)
 	DeleteSession(ctx context.Context, userID int64) error
 
 	CreatePasswordResetOTP(ctx context.Context, userID int64, otpHash string, expiresAt time.Time) error
 	GetActiveResetOTPs(ctx context.Context, userID int64) ([]ResetOTP, error)
-	MarkOTPAsUsed(ctx context.Context, id int64) error
 }
 
-var ErrEmailTaken = errors.New("an account with this email already exists")
+var (
+	ErrEmailTaken     = errors.New("an account with this email already exists")
+	ErrInvalidSession = errors.New("invalid refresh token")
+)
 
 type ResetOTP struct {
 	ID   int64
@@ -72,25 +74,31 @@ func (r *postgresRepository) UpdateUserEmailVerified(ctx context.Context, userID
 	return err
 }
 
-func (r *postgresRepository) UpdatePassword(ctx context.Context, userID int64, passwordHash string) error {
-	query := `UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2`
+// ResetPassword sets the password, signs out every device and voids the user's other codes, all or nothing.
+func (r *postgresRepository) ResetPassword(ctx context.Context, userID int64, passwordHash string) error {
+	query := `WITH sessions AS (DELETE FROM auth_sessions WHERE user_id = $2),
+		otps AS (UPDATE password_reset_otps SET used = TRUE WHERE user_id = $2)
+		UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2`
 	_, err := r.db.Exec(ctx, query, passwordHash, userID)
 	return err
 }
 
 func (r *postgresRepository) CreateSession(ctx context.Context, userID int64, refreshTokenHash string, expiresAt time.Time) error {
-	query := `INSERT INTO auth_sessions (user_id, refresh_token_hash, expires_at) VALUES ($1, $2, $3)`
+	// Expired rows are cleared here, so the table stays small without a cleanup job.
+	query := `WITH expired AS (DELETE FROM auth_sessions WHERE expires_at < NOW())
+		INSERT INTO auth_sessions (user_id, refresh_token_hash, expires_at) VALUES ($1, $2, $3)`
 	_, err := r.db.Exec(ctx, query, userID, refreshTokenHash, expiresAt)
 	return err
 }
 
-func (r *postgresRepository) GetSessionByRefreshTokenHash(ctx context.Context, hash string) (int64, error) {
-	query := `SELECT user_id FROM auth_sessions WHERE refresh_token_hash = $1 AND expires_at > NOW()`
+// ExtendSession moves a live session's expiry and returns its user, or ErrInvalidSession.
+func (r *postgresRepository) ExtendSession(ctx context.Context, refreshTokenHash string, expiresAt time.Time) (int64, error) {
+	query := `UPDATE auth_sessions SET expires_at = $2 WHERE refresh_token_hash = $1 AND expires_at > NOW() RETURNING user_id`
 	var userID int64
-	err := r.db.QueryRow(ctx, query, hash).Scan(&userID)
+	err := r.db.QueryRow(ctx, query, refreshTokenHash, expiresAt).Scan(&userID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return 0, errors.New("invalid or expired session")
+			return 0, ErrInvalidSession
 		}
 		return 0, err
 	}
@@ -122,10 +130,4 @@ func (r *postgresRepository) GetActiveResetOTPs(ctx context.Context, userID int6
 		err := row.Scan(&o.ID, &o.Hash)
 		return o, err
 	})
-}
-
-func (r *postgresRepository) MarkOTPAsUsed(ctx context.Context, id int64) error {
-	query := `UPDATE password_reset_otps SET used = TRUE WHERE id = $1`
-	_, err := r.db.Exec(ctx, query, id)
-	return err
 }

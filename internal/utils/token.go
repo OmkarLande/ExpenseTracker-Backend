@@ -7,43 +7,26 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+// Access tokens carry this audience. Refresh tokens issued before sessions were checked are JWTs
+// signed with the same secret; without it they would pass as access tokens for their full 7 days.
+const accessAudience = "access"
+
 type TokenClaims struct {
 	UserID int64 `json:"user_id"`
 	jwt.RegisteredClaims
 }
 
-func GenerateTokens(userID int64, secret string) (string, string, time.Time, error) {
-	// Access token
-	accessExpirationTime := time.Now().Add(15 * time.Minute)
-	accessClaims := &TokenClaims{
+func GenerateAccessToken(userID int64, secret string) (string, time.Time, error) {
+	expiresAt := time.Now().Add(15 * time.Minute)
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, &TokenClaims{
 		UserID: userID,
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(accessExpirationTime),
+			Audience:  jwt.ClaimStrings{accessAudience},
+			ExpiresAt: jwt.NewNumericDate(expiresAt),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
 		},
-	}
-	accessToken := jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims)
-	accessTokenString, err := accessToken.SignedString([]byte(secret))
-	if err != nil {
-		return "", "", time.Time{}, err
-	}
-
-	// Refresh token
-	refreshExpirationTime := time.Now().Add(7 * 24 * time.Hour)
-	refreshClaims := &TokenClaims{
-		UserID: userID,
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(refreshExpirationTime),
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
-		},
-	}
-	refreshToken := jwt.NewWithClaims(jwt.SigningMethodHS256, refreshClaims)
-	refreshTokenString, err := refreshToken.SignedString([]byte(secret))
-	if err != nil {
-		return "", "", time.Time{}, err
-	}
-
-	return accessTokenString, refreshTokenString, accessExpirationTime, nil
+	}).SignedString([]byte(secret))
+	return token, expiresAt, err
 }
 
 func ValidateAccessToken(tokenString string, secret string) (*TokenClaims, error) {
@@ -53,7 +36,7 @@ func ValidateAccessToken(tokenString string, secret string) (*TokenClaims, error
 			return nil, errors.New("unexpected signing method")
 		}
 		return []byte(secret), nil
-	})
+	}, jwt.WithAudience(accessAudience))
 
 	if err != nil {
 		return nil, err

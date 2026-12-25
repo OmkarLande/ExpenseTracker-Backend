@@ -20,6 +20,7 @@ import (
 // testSecret is the API's JWT secret; Finny never sees it (it only gets finnySecret).
 const (
 	testSecret  = "test-secret"
+	testRefresh = "backend-refresh-token"
 	finnySecret = "finny-test-secret-0123456789abcdef"
 )
 
@@ -33,19 +34,18 @@ func fakeAPI(t *testing.T) *httptest.Server {
 			utils.WriteJSON(w, 400, map[string]string{"error": "invalid email or password"})
 			return
 		}
-		a, rf, _, _ := utils.GenerateTokens(42, testSecret)
-		utils.WriteJSON(w, 200, map[string]string{"access_token": a, "refresh_token": rf})
+		a, _, _ := utils.GenerateAccessToken(42, testSecret)
+		utils.WriteJSON(w, 200, map[string]string{"access_token": a, "refresh_token": testRefresh})
 	})
 	mux.HandleFunc("POST /api/v1/auth/refresh", func(w http.ResponseWriter, r *http.Request) {
 		var in map[string]string
 		json.NewDecoder(r.Body).Decode(&in)
-		c, err := utils.ValidateAccessToken(in["refresh_token"], testSecret)
-		if err != nil {
+		if in["refresh_token"] != testRefresh {
 			utils.WriteJSON(w, 401, map[string]string{"error": "invalid refresh token"})
 			return
 		}
-		a, rf, _, _ := utils.GenerateTokens(c.UserID, testSecret)
-		utils.WriteJSON(w, 200, map[string]string{"access_token": a, "refresh_token": rf})
+		a, _, _ := utils.GenerateAccessToken(42, testSecret)
+		utils.WriteJSON(w, 200, map[string]string{"access_token": a, "refresh_token": testRefresh})
 	})
 	mux.HandleFunc("GET /api/v1/categories", func(w http.ResponseWriter, r *http.Request) {
 		if c, err := utils.ValidateAccessToken(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), testSecret); err != nil || c.UserID != 42 {
@@ -265,5 +265,22 @@ func TestOAuthFlowAndTool(t *testing.T) {
 	h = newHandler(pub, b, finnySecret, loadRevoker(t.TempDir()+"/r.json"))
 	if c, _ := tok(form(verifier)); c != 400 {
 		t.Fatalf("pre-restart auth code accepted")
+	}
+}
+
+func TestForwardsCallerIP(t *testing.T) {
+	var got string
+	api := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.Header.Get("X-Forwarded-For") }))
+	defer api.Close()
+	b := &backend{base: api.URL, hc: api.Client()}
+	ctx := withClient(context.Background(), http.Header{"X-Forwarded-For": {"198.51.100.1"}})
+	for name, call := range map[string]func(){
+		"login": func() { b.login(ctx, "a@b.co", "x") },
+		"tool":  func() { b.do(ctx, "tok", "GET", "/categories", nil, nil) },
+	} {
+		got = ""
+		if call(); got != "198.51.100.1" {
+			t.Errorf("%s forwarded %q", name, got)
+		}
 	}
 }
